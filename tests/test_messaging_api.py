@@ -650,6 +650,31 @@ class ContratoLocalTeste(TempTestCase):
         self.assertEqual(data["error"], "assinatura invalida")
         self.assertEqual(self.service.store.counts("PDV")[STATUS_FILA], 0)
 
+    def test_a_chave_da_assinatura_e_o_segredo_nao_o_token(self):
+        """O X-Api-Token identifica a instalacao; quem assina e o segredo da origem.
+
+        Os vetores dourados que o PDV congelou usam o segredo como chave HMAC. Trocar a
+        chave pelo token e o erro mais provavel de um cliente novo, e tem de cair antes de
+        qualquer linha entrar na fila.
+        """
+        corpo = {"id_externo": "chave-trocada", "destino": NUMERO, "mensagem": "oi"}
+        payload = json.dumps(corpo).encode("utf-8")
+        com_o_token = signing.sign_request(
+            self.pdv.token.encode("utf-8"),
+            "POST",
+            "/v2/messages",
+            payload,
+            int(time.time()),
+            secrets.token_hex(8),
+        )
+        code, data = self.request(
+            "POST", "/v2/messages", corpo, credencial=self.pdv, signature=com_o_token
+        )
+        self.assertEqual(code, 401)
+        self.assertEqual(data["error"], "assinatura invalida")
+        self.assertEqual(self.service.store.counts("PDV")[STATUS_FILA], 0)
+        self.assertEqual(202, self.pedir(externo="com-o-segredo")[0], "a mesma rota com o segredo entra")
+
     def test_girar_a_credencial_derruba_o_pedido_do_produto(self):
         self.service.credentials.issue("PDV")
         code, data = self.pedir(externo="depois-do-giro")

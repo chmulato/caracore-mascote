@@ -1,8 +1,10 @@
 """Assinatura dos pedidos do PDV: HMAC-SHA256, relogio e nonce de uso unico.
 
-A chave da assinatura e o proprio token da API, em UTF-8. O cabecalho
-X-Api-Token continua identificando a instalacao; a assinatura prova que quem
-pediu conhece o segredo e impede que um pedido capturado seja repetido.
+A chave da assinatura e o segredo da credencial da origem, em UTF-8 - nao o
+X-Api-Token, que apenas identifica a instalacao. Medido com o motor ligado: o
+mesmo corpo assinado com o segredo entra (202) e com o token e recusado (401).
+A assinatura prova que quem pediu conhece o segredo e impede que um pedido
+capturado seja repetido.
 """
 
 from __future__ import annotations
