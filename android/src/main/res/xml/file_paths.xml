@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  O unico arquivo que este app empresta a si mesmo para instalar e o APK do canal,
+  que desce no cache, na pasta "canal". Nada mais sai do app: nem a fila de e-mail,
+  nem o historico de decisoes, nem as preferencias.
+-->
+<paths>
+    <cache-path name="apk_do_canal" path="canal/" />
+</paths>

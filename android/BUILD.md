@@ -291,6 +291,19 @@ teste em celular físico.
 
 ## Assinatura release
 
+> **Antes de rodar qualquer script desta seção:** o APK que está no ar foi
+> assinado com a **chave oficial do Gaspar Android**, que fica na custódia do
+> dono e **não** neste repositório. `criar-keystore.bat` gera **uma chave nova**,
+> diferente da publicada — um APK assinado com ela não instala por cima do
+> existente (o Android recusa: assinatura diferente) e, se entrar no canal de
+> atualização, o celular não consegue atualizar sozinha. A esteira
+> (`.github/workflows/android.yml`) é o caminho assinado: ela recebe a chave por
+> segredo, monta o `keystore.properties` na máquina do build, apaga os dois
+> arquivos no fim e verifica o APK com `apksigner verify --print-certs`. O mesmo
+> vale para o pacote anunciado no `latest.json` do canal: **só entra no manifesto
+> o APK saído da esteira com a chave oficial**, nunca um debug ou um release
+> local assinado com chave caseira (custódia: item em aberto do dono).
+
 ### 1. Criar o keystore
 
 ```batch

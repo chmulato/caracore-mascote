@@ -1,6 +1,8 @@
 {
   "repo": "chmulato/caracore-mascote",
   "tag_prefix": "gaspar-v",
+  "android_tag_prefix": "android-v",
+  "android_gradle": "android/build.gradle",
   "app_id": "gaspar",
   "channel": "stable",
   "key_id": "gaspar-2026-11",

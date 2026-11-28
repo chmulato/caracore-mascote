@@ -13,9 +13,15 @@ Fluxo:
     export GASPAR_RELEASE_SIGNING_KEY="$(cat C:/caminho/seguro/gaspar-signing.pem)"
     python tools/gaspar_channel.py sign --tag gaspar-v1.7.1
     python tools/gaspar_channel.py sign --tag gaspar-v1.7.1 --publish
-    python tools/gaspar_channel.py prova --tag gaspar-v1.7.1
+    python tools/gaspar_channel.py sign --tag gaspar-v1.7.4 --android-tag android-v2.0
+    python tools/gaspar_channel.py prova --tag gaspar-v1.7.4 --android-tag android-v2.0
     python tools/gaspar_channel.py check --expect 1.7.1
     python tools/gaspar_channel.py monitor
+
+``--android-tag`` acrescenta ao mesmo manifesto o pacote do celular
+(``assets.android-apk``), lido da release Android da mesma loja. Sem essa opcao o
+manifesto e exatamente o de antes: o computador nao ve diferenca alguma, porque a
+escolha de pacote dele e por nome de plataforma.
 """
 
 from __future__ import annotations
@@ -51,6 +57,14 @@ OBRIGATORIA = re.compile(r"(?im)^\s*mandatory\s*:\s*(true|sim|yes)\s*$")
 SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 VERSAO = re.compile(r"^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$")
 TAG_VERSAO = re.compile(r"^(?:gaspar-)?v?(\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.-]+)?)$")
+# O nome do pacote do celular dentro do manifesto: o mesmo pin de Android
+# (ManifestoDoCanal.ASSET) e do computador (updates._asset), que escolhe por plataforma.
+ASSET_ANDROID = "android-apk"
+# O nome do arquivo e ditado pelo android/build.gradle (outputFileName), nao inventado aqui.
+APK_PREFIXO = "pdv-sms-enviar-"
+APK_SUFIXO = "-release.apk"
+GRADLE_NOME = re.compile(r"""^\s*versionName\s+['"]([^'"]+)['"]""", re.MULTILINE)
+GRADLE_CODIGO = re.compile(r"^\s*versionCode\s+(\d+)", re.MULTILINE)
 
 
 class Falha(Exception):
@@ -88,6 +102,25 @@ def gh(argumentos: list[str], binario: bool = False):
         erro = resultado.stderr
         mensagem = erro.decode("utf-8", "replace") if binario else erro
         raise Falha(f"gh {' '.join(argumentos[:3])} falhou: {(mensagem or '').strip()}")
+    return resultado.stdout
+
+
+def git(argumentos: list[str]) -> str:
+    """Le o que esta no commit etiquetado, nao o que esta no disco do operador."""
+    try:
+        resultado = subprocess.run(
+            ["git", *argumentos],
+            cwd=str(ROOT),
+            capture_output=True,
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except FileNotFoundError as exc:
+        raise Falha("o git nao esta instalado") from exc
+    if resultado.returncode != 0:
+        raise Falha(f"git {' '.join(argumentos[:2])} falhou: {(resultado.stderr or '').strip()}")
     return resultado.stdout
 
 
@@ -175,7 +208,64 @@ def _escolher(assets: list[dict], padrao: str) -> dict | None:
     return None
 
 
-def montar_payload(dados: dict, config: dict) -> tuple[str, dict]:
+def _sha_verificavel(nome: str, asset: dict, sidecar: dict) -> str:
+    """A soma do digest do GitHub, confirmada pelo SHA256SUMS.txt quando ele existe."""
+    sha = _digest(asset)
+    if sha is None:
+        sha = sidecar.get(nome, "")
+    if nome in sidecar and sha and sidecar[nome] != sha:
+        raise Falha(f"sha256 de {nome} diverge entre o digest e o SHA256SUMS.txt")
+    if not SHA256.match(sha or ""):
+        raise Falha(f"asset {nome} sem sha256 verificavel")
+    return sha.lower()
+
+
+def _versoes_do_build_gradle(texto: str) -> tuple[str, int]:
+    """O versionName e o versionCode declarados no commit etiquetado."""
+    nome = GRADLE_NOME.search(texto)
+    codigo = GRADLE_CODIGO.search(texto)
+    if not nome or not codigo:
+        raise Falha("android/build.gradle sem versionName/versionCode legiveis")
+    return nome.group(1).strip(), int(codigo.group(1))
+
+
+def asset_android(config: dict, tag: str) -> dict:
+    """O pacote do celular, pronto para entrar em ``assets.android-apk``.
+
+    A release Android e outra etiqueta da mesma loja (``android-vX``), entao o nome
+    do arquivo nao se copia dela: ele e reconstruido a partir do ``versionName`` que
+    esta no commit etiquetado, que e a mesma fonte do ``outputFileName`` do
+    build.gradle. Pacote com outro nome, rascunho, prerelease ou soma nao
+    verificavel sao recusa, nao chute.
+    """
+    repo = config["repo"]
+    prefixo = str(config.get("android_tag_prefix") or "android-v")
+    if not tag.startswith(prefixo):
+        raise Falha(f"etiqueta do celular {tag} fora do padrao {prefixo}<versao>")
+    dados = release(repo, tag)
+    if dados.get("isDraft"):
+        raise Falha(f"{tag} ainda e rascunho: publique o APK antes de assinar o canal")
+    if dados.get("isPrerelease"):
+        raise Falha(f"{tag} esta marcada como pre-release; o canal so aceita versao estavel")
+    gradle = str(config.get("android_gradle") or "android/build.gradle")
+    nome, codigo = _versoes_do_build_gradle(git(["show", f"{tag}:{gradle}"]))
+    ancora = f"{APK_PREFIXO}{nome}{APK_SUFIXO}"
+    assets_gh = dados.get("assets") or []
+    asset = next((item for item in assets_gh if str(item.get("name") or "") == ancora), None)
+    if asset is None:
+        raise Falha(f"{tag} nao tem o pacote {ancora} anunciado pelo build.gradle")
+    sha = _sha_verificavel(ancora, asset, _somas_do_sidecar(repo, assets_gh))
+    url = f"https://github.com/{repo}/releases/download/{tag}/{urllib.parse.quote(ancora)}"
+    return {
+        "version_code": codigo,
+        "version_name": nome,
+        "url": url,
+        "sha256": sha,
+        "size": int(asset.get("size") or 0),
+    }
+
+
+def montar_payload(dados: dict, config: dict, android: dict | None = None) -> tuple[str, dict]:
     versao = validar_release(dados, config)
     repo = config["repo"]
     tag = dados["tagName"]
@@ -189,15 +279,11 @@ def montar_payload(dados: dict, config: dict) -> tuple[str, dict]:
                 raise Falha("release sem instalador do Windows (GasparSetup-*.exe)")
             continue
         nome = str(asset["name"])
-        sha = _digest(asset)
-        if sha is None:
-            sha = sidecar.get(nome, "")
-        if nome in sidecar and sha and sidecar[nome] != sha:
-            raise Falha(f"sha256 de {nome} diverge entre o digest e o SHA256SUMS.txt")
-        if not SHA256.match(sha or ""):
-            raise Falha(f"asset {nome} sem sha256 verificavel")
+        sha = _sha_verificavel(nome, asset, sidecar)
         url = f"https://github.com/{repo}/releases/download/{tag}/{urllib.parse.quote(nome)}"
-        assets[chave] = {"url": url, "sha256": sha.lower(), "size": int(asset.get("size") or 0)}
+        assets[chave] = {"url": url, "sha256": sha, "size": int(asset.get("size") or 0)}
+    if android is not None:
+        assets[ASSET_ANDROID] = android
 
     corpo = str(dados.get("body") or "").strip()
     payload = {
@@ -550,7 +636,8 @@ def conferir_instalador(manifesto) -> str:
     return sha
 
 
-def prova(config: dict, tag: str | None, url: str, espelho: str, tentativas: int) -> None:
+def prova(config: dict, tag: str | None, url: str, espelho: str, tentativas: int,
+          android_tag: str | None = None) -> None:
     if tentativas < 1:
         raise Falha("--tentativas precisa ser 1 ou mais")
     chave = updates.chave_publica(CHAVE_PUBLICA)
@@ -566,7 +653,8 @@ def prova(config: dict, tag: str | None, url: str, espelho: str, tentativas: int
             raise Falha(f"nenhuma release {config['tag_prefix']}* publicada")
         tag = _mais_nova(candidatas)[0]
     dados = release(config["repo"], tag)
-    versao, esperado = montar_payload(dados, config)
+    android = asset_android(config, android_tag) if android_tag else None
+    versao, esperado = montar_payload(dados, config, android)
     referencias = [item[1] for item in tags if updates.ha_versao_nova(versao, item[1])]
     for tentativa in range(1, tentativas + 1):
         corpo = _buscar_canal(url, "canal oficial")
@@ -586,8 +674,15 @@ def prova(config: dict, tag: str | None, url: str, espelho: str, tentativas: int
     print(f"espelho: {espelho}")
     for linha in linhas:
         print(f"OK  {linha}")
-    sha = conferir_instalador(updates.verificar_envelope(corpo, chave))
+    publicado = updates.verificar_envelope(corpo, chave)
+    sha = conferir_instalador(publicado)
     print(f"OK  instalador do Windows baixado do manifesto: sha256 {sha}")
+    pacote = publicado.assets.get(ASSET_ANDROID)
+    if pacote:
+        print(
+            f"OK  pacote do celular no manifesto: {pacote.get('version_name')} "
+            f"(codigo {pacote.get('version_code')}), sha256 {pacote.get('sha256')}"
+        )
 
 
 def _tamanho_remoto(url: str) -> int | None:
@@ -685,6 +780,10 @@ def main(argv: list[str] | None = None) -> int:
 
     assinar_cmd = sub.add_parser("sign", help="assina o manifesto de uma release publicada")
     assinar_cmd.add_argument("--tag", required=True, help="etiqueta gaspar-vX.Y.Z ja publicada")
+    assinar_cmd.add_argument(
+        "--android-tag",
+        help="etiqueta android-vX.Y.Z ja publicada, para anunciar o APK no mesmo manifesto",
+    )
     assinar_cmd.add_argument("--publish", action="store_true", help="envia a release e publica no Pages")
     assinar_cmd.add_argument("--no-wait", action="store_true", help="nao acompanha a esteira")
 
@@ -700,6 +799,10 @@ def main(argv: list[str] | None = None) -> int:
         "prova", help="repete o aceite da release no canal oficial e no espelho do gateway"
     )
     prova_cmd.add_argument("--tag", help="etiqueta gaspar-vX.Y.Z (padrao: a mais nova publicada)")
+    prova_cmd.add_argument(
+        "--android-tag",
+        help="etiqueta android-vX.Y.Z anunciada no manifesto que se vai conferir",
+    )
     prova_cmd.add_argument("--url", help="canal oficial (padrao: o da configuracao)")
     prova_cmd.add_argument("--mirror", help="espelho no gateway (padrao: o da configuracao)")
     prova_cmd.add_argument(
@@ -741,6 +844,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.url or config["channel_url"],
                 espelho,
                 args.tentativas,
+                args.android_tag,
             )
             return 0
         if args.comando == "verify":
@@ -751,8 +855,9 @@ def main(argv: list[str] | None = None) -> int:
             manifesto = conferir_local(corpo)
             imprimir_manifesto(str(args.file), manifesto, args.expect)
             return 0
+        android = asset_android(config, args.android_tag) if args.android_tag else None
         dados = release(config["repo"], args.tag)
-        versao, payload = montar_payload(dados, config)
+        versao, payload = montar_payload(dados, config, android)
         manifesto = assinar(payload, config, carregar_chave_privada())
         verificado = conferir_local(manifesto)
         if verificado.versao != versao:
@@ -761,6 +866,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Manifesto assinado: {alvo}")
         print(f"versao {versao}, key_id {config['key_id']}")
         print(f"instalador sha256: {payload['assets']['windows-setup']['sha256']}")
+        if android:
+            print(
+                f"apk do celular: {android['version_name']} (codigo {android['version_code']}), "
+                f"sha256 {android['sha256']}"
+            )
         print(f"obrigatoria: {'sim' if payload['mandatory'] else 'nao'}")
         if args.publish:
             publicar(config, args.tag, alvo, not args.no_wait)

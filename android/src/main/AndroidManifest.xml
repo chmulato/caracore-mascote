@@ -12,6 +12,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <!--
+        Serve so para o botao "Baixar agora" poder abrir a tela de instalacao do
+        Android. O app nunca instala sozinho: o pacote desce no cache, confere o
+        SHA-256 do manifesto e a ultima palavra e sempre o toque da pessoa.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <permission
         android:name="br.com.caracore.pdv.sms.permission.SMS_INTERNAL"
@@ -94,6 +100,20 @@
             android:authorities="br.com.caracore.pdv.sms.licenca"
             android:exported="true"
             android:readPermission="br.com.caracore.pdv.sms.permission.SMS_INTERNAL" />
+
+        <!--
+            So o APK do canal, no cache, é emprestado para a instalacao. O authority
+            precisa bater em InstaladorDoApk.AUTORIDADE e a pasta em res/xml/file_paths.xml.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="br.com.caracore.pdv.sms.canal.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <service
             android:name=".GatewayListenerService"

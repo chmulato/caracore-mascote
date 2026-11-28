@@ -1009,6 +1009,70 @@ O estado fica em `data_dir()/update.json`:
 | `notified_version` | Versão já notificada na bandeja. |
 | `pending_version` | Versão cuja instalação foi iniciada. |
 
+### O pacote do celular no mesmo manifesto
+
+O app Android lê **o mesmo** `latest.json`, no mesmo endereço que o computador já usa,
+e procura o pacote dele em `assets["android-apk"]`. O formato (o primeiro valor real
+sai da release `android-v2.0`, que ainda não foi publicada):
+
+```json
+"android-apk": {
+  "version_code": 9,
+  "version_name": "2.0",
+  "url": "https://github.com/chmulato/caracore-mascote/releases/download/android-v2.0/pdv-sms-enviar-2.0-release.apk",
+  "sha256": "<64 dígitos hex>",
+  "size": 2513228
+}
+```
+
+- `version_code` é o inteiro que responde "é mais novo que este celular"
+  (`android/build.gradle` → `versionCode 9`); `version_name` é o que a tela mostra e o
+  que nomeia o arquivo — a âncora `pdv-sms-enviar-<versionName>-release.apk` vem do
+  `outputFileName` do mesmo `build.gradle`, então pacote com outro nome é recusa.
+- `size` é cobrado na descida: se o anunciado passa o teto de 64 MiB o celular recusa
+  antes de abrir o arquivo, e se vier outro número de bytes a descida é descartada.
+- Uma chave nova em `assets` **não muda o veredito do computador**: `updates._asset()`
+  escolhe por nome de plataforma (`windows-setup` no Windows, `linux-deb` no Linux) e
+  trata o resto como opaco. `tests/test_channel.py` prova isso com um pacote de celular
+  mais novo que qualquer pacote de computador.
+- Enquanto o manifesto não trouxer `android-apk`, o celular diz "a loja ainda não
+  anunciou pacote para o celular": não é erro e não muda o trabalho do aparelho.
+
+No app (2.0 em diante), `ClienteDeCanal` consulta com cadência de 6 h e piso de 30 min,
+`https://api.caracore.com.br/releases/gaspar/latest.json` primeiro e
+`https://gaspar.caracore.com.br/latest.json` como reserva, 4 s de conexão e 6 s de
+leitura, teto de 64 KB no corpo. A checagem **nasce desligada** e só liga por escolha na
+tela; desligada, nenhuma conexão é aberta — provado em teste. O envelope é conferido com
+a chave pinada em `ManifestoDoCanal.CHAVE_PUBLICA_HEX`, e o gate `tests/test_canal_apk.py`
+amara esse pin ao `assets/gaspar-update-public.pem`. O Ed25519 é verificado em Java puro
+(`Ed25519Puro`) porque o `minSdk 24` é anterior à API `Signature("Ed25519")`.
+
+Armadilha de classpath, medida nesta onda: o `android.jar` que o Gradle usa no
+`testDebugUnitTest` declara `org.json.JSONException extends Exception` (verificado), e o
+frasco `org.json:json` do cache — que é o que uma compilação avulsa pega — declara
+`extends RuntimeException`. Materializar um `JSONObject` num teste dava 13 erros de
+compilação no Gradle passando limpo na sonda avulsa; os ajudantes de anúncio
+(`CanalDeTeste.poe`) e as leituras do manifesto apanham `Exception`, que cobre os dois
+mundos. É por isso que o gate oficial do Android não é substituível por sonda de
+compilação.
+
+**Baixar agora** desce o APK para `cacheDir/canal`, confere o SHA-256 assinado e só então
+abre a tela de instalação do Android (`ACTION_VIEW` + FileProvider com a autoridade
+`br.com.caracore.pdv.sms.canal.fileprovider`, que empresta apenas a pasta `canal/` do
+cache). Soma divergente apaga o arquivo e avisa na tela; o app nunca chama
+`PackageInstaller` nem instala sozinho.
+
+Limitações declaradas:
+
+- **Ovo e galinha:** o aviso só existe a partir do APK 2.0. Um celular na 1.x nunca
+  verá a faixa, porque o cliente do canal ainda não estava no aparelho — a primeira 2.0
+  entra por USB ou pela loja, e dali em diante o canal cuida das seguintes.
+- `min_supported` e a linha `mandatory: true` do corpo da release são lidos pelo
+  computador. No celular o `mandatory` chega pelo mesmo campo do payload, mas a trava de
+  versão mínima não tem efeito prático: não existe APK 1.x com cliente para obedecer.
+- A faixa na tela e o toque que abre a instalação **ainda não foram exercitados em
+  aparelho**: a bancada #171 é o portão disso.
+
 ### Ferramenta e esteira
 
 | Comando | Efeito |
@@ -1016,14 +1080,16 @@ O estado fica em `data_dir()/update.json`:
 | `python tools/gaspar_channel.py init-key --key <caminho>` | Gera o par; recusa caminho dentro do repositório. |
 | `python tools/gaspar_channel.py sign --tag gaspar-vX.Y.Z` | Gera `dist/channel/latest.json` local. |
 | `python tools/gaspar_channel.py sign --tag ... --publish` | Envia o manifesto à release, dispara `channel.yml`, acompanha e confere a URL pública. |
+| `python tools/gaspar_channel.py sign --tag gaspar-vX.Y.Z --android-tag android-vA.B` | Anuncia também o APK do celular, lido da release Android da mesma loja (`android_tag_prefix`). |
 | `python tools/gaspar_channel.py check --expect X.Y.Z` | Consulta o canal publicado e valida a assinatura. |
 | `python tools/gaspar_channel.py prova --tag gaspar-vX.Y.Z` | Repete o aceite da release no canal oficial e no espelho, baixa o instalador e confere o SHA-256. |
 | `python tools/gaspar_channel.py verify --file latest.json` | Valida um arquivo local (usado pela esteira). |
 | `python tools/gaspar_channel.py monitor` | Confere o canal publicado (oficial e espelho) contra a release mais nova e os pacotes no ar; é o que a esteira agendada roda. |
 
 A configuração do canal fica em `release/channel.json` (repositório, prefixo de
-etiqueta, `key_id`, `min_supported`, `notes_url`, endereço do canal, endereço do
-espelho e padrões de asset). A ferramenta importa `gaspar.updates`, então o
+etiqueta, prefixo da etiqueta do celular, caminho do `android/build.gradle`, `key_id`,
+`min_supported`, `notes_url`, endereço do canal, endereço do espelho e padrões de
+asset). A ferramenta importa `gaspar.updates`, então o
 manifesto é provado com a mesma verificação que o aplicativo usa.
 
 ### Publicar uma versão
@@ -1058,6 +1124,12 @@ Em cada versão:
 
    O comando envia o `latest.json` à release, dispara a esteira do Pages,
    acompanha o resultado e confere o endereço público.
+
+   Para anunciar também o APK do celular, publique antes a release `android-vA.B`
+   (a ferramenta recusa rascunho) e acrescente `--android-tag android-vA.B` ao
+   `sign` e ao `prova`: o `versionName`/`versionCode` vêm do `android/build.gradle`
+   **do commit etiquetado**, e o nome do arquivo é reconstruído a partir dele —
+   pacote com outro nome na release certa é recusa, não escolha.
 5. **Rode a prova dupla:**
 
    ```bash
@@ -1163,12 +1235,37 @@ Os 41 testes de `tests/test_updates.py` também usam apenas biblioteca padrão
   outra chave, `key_id` inesperado, canal atrás da release e pacote com tamanho
   divergente são recusados; a etiqueta esperada dispensa consultar a release.
 
-Os 12 testes de `tests/test_channel.py` provam a rotina de release sem rede e
+Os 24 testes de `tests/test_channel.py` provam a rotina de release sem rede e
 sem chave real: espelho com bytes diferentes recusado, manifesto de outra
 release recusado, `key_id` trocado recusado, canal atrasado sinalizado para
 nova tentativa, versão adulterada recusada, regra de obrigatoriedade por
 `min_supported` e conversão das etiquetas (`gaspar-v1.7.1`, `v1.6.0`;
-`android-v1.3` é ignorada).
+`android-v1.3` é ignorada). Doze deles são o pacote do celular: o `versionName`
+e o `versionCode` lidos do commit etiquetado (nunca do disco), a âncora do nome
+vinda do `build.gradle`, a soma aceita pelo `digest` ou pelo `SHA256SUMS.txt`, e
+as recusas de rascunho, pré-release, etiqueta de outro produto, pacote com outro
+nome e soma ausente ou divergente. Um pacote de celular mais novo que qualquer
+pacote de computador não muda a escolha do computador.
+
+Os 16 testes de `tests/test_canal_apk.py` são o pino entre as superfícies, sem
+rede e sem Java: o pin `CHAVE_PUBLICA_HEX` do app é a mesma chave do
+`assets/gaspar-update-public.pem` (e o PEM é um SPKI Ed25519 de verdade), a
+autoridade do FileProvider no `AndroidManifest.xml` é a mesma de
+`InstaladorDoApk`, o `cache-path` de `res/xml/file_paths.xml` é a pasta onde o
+APK desce, `REQUEST_INSTALL_PACKAGES` está declarada, a âncora
+`pdv-sms-enviar-<versionName>-release.apk` é a que o `build.gradle` produz, os
+dois endereços consultados pelo app são os de `release/channel.json` e o nome do
+asset é `android-apk` nos dois lados.
+
+Placar medido da onda do canal no celular (28/11/2026, árvore congelada com as 26
+somas reconfirmadas depois dos gates): o portão Python — `coverage run
+--source=gaspar -m unittest discover -s tests` com `GASPAR_HOME` em área de
+passagem — saiu **769 testes OK (1 pulo) em 100,9 s** e o repositório em **84%**
+(`TOTAL 7281 1159`), contra o piso de 70%. O gate oficial do Android (`gradlew
+--no-daemon --rerun-tasks test lintDebug assembleDebug`) saiu **BUILD SUCCESSFUL
+em 1m 33s** com **156 testes, 0 falhas, 0 erros e 0 pulados em cada variante** (16
+classes), lint **sem erros** (57 avisos) e APK debug de 2.541.284 B (SHA-256
+`cff9677c…7eb36ff`) — debug, portanto pacote que não entra no canal.
 
 Os 2 testes de `tests/test_isolamento.py` falham se um domínio de pagamento ou
 de nota fiscal (`api.mercadopago.com`, `api.plugnotas.com.br` e o sandbox)

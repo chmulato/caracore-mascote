@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 import unittest
+from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -12,6 +14,18 @@ from gaspar import updates
 from tools import gaspar_channel as canal
 
 CONFIG = {"key_id": "gaspar-teste", "tag_prefix": "gaspar-v"}
+CONFIG_ASSETS = {
+    **CONFIG,
+    "repo": "chmulato/caracore-mascote",
+    "app_id": "gaspar",
+    "assets": {
+        "windows-setup": "^GasparSetup-.*[.]exe$",
+        "linux-deb": "^gaspar_.*_amd64[.]deb$",
+    },
+}
+CONFIG_ANDROID = {**CONFIG_ASSETS, "android_tag_prefix": "android-v"}
+APK_NOME = "pdv-sms-enviar-2.0-release.apk"
+APK_SHA = "c" * 64
 
 
 def chave_teste():
@@ -158,6 +172,130 @@ class TagsTest(unittest.TestCase):
     def test_escolhe_a_mais_nova_sem_confiar_na_ordem(self):
         escolhida = canal._mais_nova([("gaspar-v1.7.1", "1.7.1"), ("gaspar-v1.10.0", "1.10.0")])
         self.assertEqual(escolhida, ("gaspar-v1.10.0", "1.10.0"))
+
+
+class AssetAndroidTest(unittest.TestCase):
+    """O pacote do celular entra no mesmo manifesto sem mandar no computador."""
+
+    GRADLE = "        versionCode 9\n        versionName '2.0'\n"
+    APK = {"name": APK_NOME, "size": 2094869, "digest": f"sha256:{APK_SHA}"}
+
+    def setUp(self):
+        self.lidos = []
+
+    def _rodar(self, assets, tag="android-v2.0", somas=None, gradle=None, marcadores=()):
+        dados = {
+            "tagName": tag,
+            "assets": assets,
+            **{marca: True for marca in marcadores},
+        }
+
+        def falso_git(argumentos):
+            self.lidos.append(argumentos)
+            return self.GRADLE if gradle is None else gradle
+
+        with mock.patch.multiple(
+            canal,
+            release=lambda repo, alvo: dados,
+            git=falso_git,
+            _somas_do_sidecar=lambda repo, lista: somas or {},
+        ):
+            return canal.asset_android(CONFIG_ANDROID, tag)
+
+    def test_le_as_versoes_do_commit_etiquetado_e_nao_do_disco(self):
+        asset = self._rodar([self.APK])
+        self.assertEqual(self.lidos, [["show", "android-v2.0:android/build.gradle"]])
+        self.assertEqual(asset["version_name"], "2.0")
+        self.assertEqual(asset["version_code"], 9)
+
+    def test_o_nome_do_pacote_vem_da_ancora_do_gradle(self):
+        asset = self._rodar([self.APK, {"name": "pdv-sms-enviar-2.0.aab", "size": 1909267}])
+        self.assertEqual(
+            asset["url"],
+            "https://github.com/chmulato/caracore-mascote/releases/download/"
+            f"android-v2.0/{APK_NOME}",
+        )
+        self.assertEqual(asset["sha256"], APK_SHA)
+        self.assertEqual(asset["size"], 2094869)
+
+    def test_a_soma_tambem_podeVir_do_sidecar(self):
+        asset = self._rodar(
+            [{"name": APK_NOME, "size": 10}, {"name": "SHA256SUMS.txt", "size": 3}],
+            somas={APK_NOME: APK_SHA},
+        )
+        self.assertEqual(asset["sha256"], APK_SHA)
+
+    def test_pacote_plantado_com_outro_nome_e_recusado(self):
+        with self.assertRaises(canal.Falha) as erro:
+            self._rodar([{"name": "app-release.apk", "size": 1, "digest": f"sha256:{APK_SHA}"}])
+        self.assertIn("nao tem o pacote", str(erro.exception))
+        self.assertIn(APK_NOME, str(erro.exception))
+
+    def test_rascunho_e_pre_release_nao_entram_no_canal(self):
+        for marca in ("isDraft", "isPrerelease"):
+            with self.subTest(marca=marca), self.assertRaises(canal.Falha):
+                self._rodar([self.APK], marcadores=(marca,))
+
+    def test_etiqueta_de_outro_produto_e_recusada(self):
+        with self.assertRaises(canal.Falha) as erro:
+            self._rodar([self.APK], tag="gaspar-v1.7.4")
+        self.assertIn("fora do padrao", str(erro.exception))
+        self.assertEqual(self.lidos, [], "leu o gradle antes de conferir a etiqueta")
+
+    def test_sem_soma_verificavel_nao_assina(self):
+        with self.assertRaises(canal.Falha) as erro:
+            self._rodar([{"name": APK_NOME, "size": 1}])
+        self.assertIn("sem sha256 verificavel", str(erro.exception))
+
+    def test_gradle_sem_versao_e_recusado(self):
+        with self.assertRaises(canal.Falha) as erro:
+            self._rodar([self.APK], gradle="defaultConfig { }\n")
+        self.assertIn("versionName", str(erro.exception))
+
+    def test_a_soma_divergente_entre_digest_e_sidecar_e_recusada(self):
+        with self.assertRaises(canal.Falha) as erro:
+            self._rodar([self.APK], somas={APK_NOME: "f" * 64})
+        self.assertIn("diverge", str(erro.exception))
+
+
+class PayloadComAndroidTest(unittest.TestCase):
+    def _montar(self, android=None):
+        dados = {
+            "tagName": "gaspar-v1.8.0",
+            "body": "Notas.",
+            "publishedAt": "2026-11-28T10:00:00Z",
+            "assets": [
+                {"name": "GasparSetup-1.8.0.exe", "size": 123, "digest": "sha256:" + "a" * 64},
+                {"name": "gaspar_1.8.0_amd64.deb", "size": 456, "digest": "sha256:" + "b" * 64},
+            ],
+        }
+        with mock.patch.object(canal, "_somas_do_sidecar", lambda repo, assets: {}):
+            return canal.montar_payload(dados, CONFIG_ASSETS, android)
+
+    def test_sem_a_opcao_o_manifesto_e_exatamente_o_de_antes(self):
+        _, payload = self._montar()
+        self.assertEqual(set(payload["assets"]), {"windows-setup", "linux-deb"})
+
+    def test_a_opcao_acrescenta_o_pacote_do_celular_sem_trocar_os_outros(self):
+        apk = {"version_code": 9, "version_name": "2.0", "url": "https://x/y.apk",
+               "sha256": APK_SHA, "size": 10}
+        _, payload = self._montar(apk)
+        self.assertEqual(set(payload["assets"]), {"windows-setup", "linux-deb", canal.ASSET_ANDROID})
+        self.assertEqual(payload["assets"][canal.ASSET_ANDROID], apk)
+        self.assertEqual(payload["assets"]["windows-setup"]["sha256"], "a" * 64)
+        self.assertEqual(payload["version"], "1.8.0")
+
+    def test_o_computador_ignora_um_pacote_de_celular_mais_novo(self):
+        apk = {"version_code": 999, "version_name": "9.9", "url": "https://x/mas-novo.apk",
+               "sha256": "e" * 64, "size": 1}
+        _, payload = self._montar(apk)
+        privada, publica = chave_teste()
+        manifesto = updates.verificar_envelope(canal.assinar(payload, CONFIG, privada), publica)
+        disponivel = updates.avaliar(manifesto, local="1.7.4")
+        escolha = "windows-setup" if sys.platform == "win32" else "linux-deb"
+        self.assertEqual(disponivel.url, payload["assets"][escolha]["url"])
+        self.assertEqual(disponivel.sha256, payload["assets"][escolha]["sha256"])
+        self.assertEqual(disponivel.versao, "1.8.0")
 
 
 if __name__ == "__main__":
