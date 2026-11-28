@@ -38,7 +38,9 @@ Documento de acompanhamento do estado da aplicação e da evolução. Atualizado
 > aviso só existe a partir deste APK**, então um celular na 1.7 nunca o vê; a
 > primeira 2.0 continua entrando por USB ou pela loja.
 
-> **Medido em 20/11/2026 (árvore de trabalho, NADA commitado):** a versão em
+> **Medido em 20/11/2026 (naquela data a obra estava só na árvore de trabalho; re-medido
+> em 28/11/2026: o código entrou no tronco pelo commit `763d010` do PR #12, em
+> 2026-11-21, e `763d010` é ancestral de `2480bbd`):** a versão em
 > desenvolvimento é a **2.0 (código 9)** e **não está publicada** — o que está no
 > ar continua sendo a 1.7 (código 8). Gate local verde: build, **109 testes
 > unitários** (12 classes, 0 falhas, 0 erros, 0 pulados) e lint sem erros.
@@ -387,8 +389,11 @@ trilha do pedido (`TrilhaDoPedido`), não na boa vontade de quem atende.
   Firebase; só os testes ganharam `org.json`), nenhuma permissão nova. Gate
   local: build, **109 testes unitários** (12 classes, 0 falhas) e lint verdes;
   APK debug 2.948.982 B (SHA-256
-  `4fe511ad…59fc2c3`) exercitado em emulador Android 13. Nada commitado, nem
-  etiqueta, nem release: a publicação espera a palavra do dono.
+  `4fe511ad…59fc2c3`) exercitado em emulador Android 13. Naquela data nada era
+  versionado; **re-medido em 28/11/2026:** o código está no tronco desde `763d010`
+  (PR #12, 2026-11-21), e continuam sem existir etiqueta da 2.0 — `git tag -l` dá 12
+  nomes, nenhum com `2.0`, e a mais nova de celular é `android-v1.7` (código 8) —
+  nem release da 2.0: a etiqueta e a publicação esperam a bancada e a palavra do dono.
 - **Onda do canal de atualização (28/11/2026, sobre a 2.0 da nota acima, commit local na
   branch de trabalho e nada enviado ao remoto):** o celular passa a consultar a loja e a baixar o pacote da versão
   mais nova pelo mesmo `latest.json` assinado do computador, com aviso na tela
