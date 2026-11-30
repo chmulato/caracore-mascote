@@ -17,7 +17,7 @@ from pathlib import Path
 
 from gaspar.paths import data_dir
 
-from .model import ORIGENS, validar_origem
+from .model import validar_origem
 
 CONFIG_FILENAME = "messaging.json"
 DEFAULT_HOST = "127.0.0.1"
@@ -88,12 +88,14 @@ class MessagingConfig:
     per_minute_limit_per_origin: int = 20
     max_attempts: int = 2
     poll_interval_seconds: float = 2.0
-    #: motorista escolhido por origem: {"PDV": "loopback", "HUB": ""}
+    #: motorista escolhido por codigo de origem: {"PDV": "loopback", "INK": "smtp_email"}
     transports: dict[str, str] = field(default_factory=dict)
     #: ajustes de cada motorista, pelo nome: {"smtp_email": {...}, "android_lan": {...}}
     transport_settings: dict[str, dict] = field(default_factory=dict)
     #: de onde este objeto veio; nao vai para o arquivo
     source: str = ""
+    #: o que o arquivo tem e esta versao ainda nao conhece; volta igual ao regrava
+    desconhecidas: dict = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.enabled = _as_bool(self.enabled, False)
@@ -162,7 +164,7 @@ class MessagingConfig:
 
     @property
     def origins_with_transport(self) -> tuple[str, ...]:
-        return tuple(origem for origem in ORIGENS if self.transports.get(origem))
+        return tuple(sorted(origem for origem, nome in self.transports.items() if nome))
 
     @property
     def meios_citados(self) -> tuple[str, ...]:
@@ -203,7 +205,7 @@ class MessagingConfig:
             "per_minute_limit_per_origin": self.per_minute_limit_per_origin,
             "max_attempts": self.max_attempts,
             "poll_interval_seconds": self.poll_interval_seconds,
-            "transports": {origem: self.transports[origem] for origem in ORIGENS if origem in self.transports},
+            "transports": dict(sorted(self.transports.items())),
             "transport_settings": {
                 nome: dict(self.transport_settings[nome])
                 for nome in sorted(self.transport_settings)
@@ -214,8 +216,9 @@ class MessagingConfig:
     def save(self, path: Path | None = None) -> Path:
         target = Path(path) if path is not None else Path(self.source or default_config_path())
         target.parent.mkdir(parents=True, exist_ok=True)
+        gravado = {**(self.desconhecidas or {}), **self.to_dict()}
         target.write_text(
-            json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            json.dumps(gravado, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
         self.source = str(target)
         return target
@@ -233,6 +236,7 @@ def load_config(path: Path | None = None) -> MessagingConfig:
     except (OSError, ValueError):
         return MessagingConfig(source=str(target))
     data = raw if isinstance(raw, dict) else {}
-    known = {key: data[key] for key in data if key in MessagingConfig.__dataclass_fields__}
-    known.pop("source", None)
-    return MessagingConfig(**known, source=str(target))
+    nomes = set(MessagingConfig.__dataclass_fields__) - {"source", "desconhecidas"}
+    known = {key: data[key] for key in data if key in nomes}
+    desconhecidas = {key: value for key, value in data.items() if key not in nomes}
+    return MessagingConfig(**known, desconhecidas=desconhecidas, source=str(target))

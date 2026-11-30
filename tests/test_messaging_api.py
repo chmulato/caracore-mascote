@@ -108,7 +108,7 @@ class ConfigTeste(TempTestCase):
             port="99999999",
             max_attempts="7",
             poll_interval_seconds=-3,
-            transports={"PDV": " loopback ", "LOJA": "x", "HUB": None},
+            transports={"PDV": " loopback ", "loja de apoio": "x", "INK": "smtp_email", "HUB": None},
         )
         self.assertTrue(config.enabled)
         self.assertEqual(config.host, "127.0.0.1")
@@ -117,8 +117,17 @@ class ConfigTeste(TempTestCase):
         self.assertEqual(config.poll_interval_seconds, 0.2)
         self.assertEqual(config.transport_for("PDV"), "loopback")
         self.assertEqual(config.transport_for("HUB"), "")
-        self.assertEqual(config.transport_for("LOJA"), "")
-        self.assertNotIn("LOJA", config.transports)
+        self.assertEqual(config.transport_for("INK"), "smtp_email")
+        self.assertNotIn("LOJA DE APOIO", config.transports)
+        self.assertEqual(config.origins_with_transport, ("INK", "PDV"))
+
+    def test_meio_de_um_codigo_novo_volta_do_arquivo(self):
+        config = MessagingConfig(transports={"CSO": "loopback", "INK": "smtp_email"})
+        config.save(self.base / "familia.json")
+        lida = load_config(self.base / "familia.json")
+        self.assertEqual(lida.transport_for("CSO"), "loopback")
+        self.assertEqual(lida.transport_for("INK"), "smtp_email")
+        self.assertEqual(lida.origins_with_transport, ("CSO", "INK"))
 
     def test_so_endereco_do_proprio_computador_aceito(self):
         for host in ("127.0.0.1", "localhost", "::1", "127.5.5.5"):

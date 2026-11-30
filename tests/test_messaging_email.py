@@ -23,12 +23,18 @@ from email.message import EmailMessage
 from pathlib import Path
 from unittest import mock
 
-from gaspar.messaging.model import MAX_TEXTO, Message, MessageBrief, STATUS_FILA
+from gaspar.messaging.dispatcher import Dispatcher
+from gaspar.messaging.model import MAX_TEXTO, Message, MessageBrief, STATUS_FILA, normalizar_texto
+from gaspar.messaging.store import MessageStore
 from gaspar.messaging.transports import TransportRegistry
+from gaspar.messaging.transports import android_lan
+from gaspar.messaging.transports.loopback import LoopbackTransportDriver
 from gaspar.messaging.transports.smtp_email import (
     ASSUNTO_PREFIXO,
     ESTADO_ENTREGUE,
     ESTADO_FALHOU,
+    LIMITE_LIDOS,
+    LIMITE_RECIBOS,
     TIPO_COMPROVANTE,
     TIPO_PEDIDO,
     TIPO_RESPOSTA,
@@ -137,18 +143,57 @@ class ServidorQueCaiNoMeio(ServidorSMTP):
 
 
 class ServidorIMAP:
-    """Caixa postal que obedece ao cursor: so entrega o UID pedido pela busca."""
+    """Caixa postal que obedece ao cursor: so entrega o UID pedido pela busca.
 
-    def __init__(self, brutos: list[bytes], resposta_busca: str = "OK"):
+    Os verbos que mudariam a caixa nao existem aqui. Se a ponte passar a usa-los,
+    o erro nomeia o verbo em vez de estourar com AttributeError no meio da ronda.
+    """
+
+    #: o que a ponte tem direito de pedir por UID
+    VERBOS_DE_LEITURA = ("SEARCH", "FETCH")
+    #: verbos que marcam, movem, copiam ou apagam; a ponte nao tem nenhum
+    VERBOS_QUE_MEXEM = (
+        "store",
+        "setflag",
+        "addflag",
+        "clearflags",
+        "expunge",
+        "delete",
+        "delete_sequence",
+        "copy",
+        "copy_sequence",
+        "move",
+        "append",
+        "create",
+        "rename",
+        "subscribe",
+        "dele",
+    )
+
+    def __init__(self, brutos: list[bytes], resposta_busca: str = "OK", erro_login: Exception | None = None):
         self.brutos = brutos
         self.resposta_busca = resposta_busca
+        self.erro_login = erro_login
         self.chamadas: list[str] = []
         self.senhas: list[str] = []
         self.busca = ""
+        #: o item pedido no FETCH: BODY.PEEK[] e o que deixa a caixa como estava
+        self.itens_buscados: list[str] = []
+        #: todo verbo que marca, move, copia ou apaga; a ponte nao tem nenhum
+        self.mutacoes: list[str] = []
+
+    def __getattr__(self, nome):
+        if nome in self.VERBOS_QUE_MEXEM:
+            self.mutacoes.append(nome)
+            raise AssertionError(f"a ponte usou um verbo IMAP que mexe na caixa: {nome}")
+        raise AttributeError(nome)
 
     def login(self, usuario, senha):
-        self.chamadas.append(f"login:{usuario}")
         self.senhas.append(senha)
+        if self.erro_login is not None:
+            self.chamadas.append("login:recusado")
+            raise self.erro_login
+        self.chamadas.append(f"login:{usuario}")
         return ("OK", [b""])
 
     def select(self, caixa):
@@ -156,6 +201,9 @@ class ServidorIMAP:
         return ("OK", [str(len(self.brutos)).encode("ascii")])
 
     def uid(self, comando, *args):
+        if comando not in self.VERBOS_DE_LEITURA:
+            self.mutacoes.append(str(comando))
+            raise AssertionError(f"a ponte usou um verbo IMAP que mexe na caixa: {comando}")
         if comando == "SEARCH":
             alvo = str(args[-1])
             self.busca = alvo
@@ -166,6 +214,8 @@ class ServidorIMAP:
             nomes = [str(uido) for uido in range(inicio, len(self.brutos) + 1) if uido >= inicio]
             return ("OK", [" ".join(nomes).encode("ascii")])
         self.chamadas.append(f"fetch:{args[0]}")
+        if len(args) > 1:
+            self.itens_buscados.append(str(args[1]))
         bruto = self.brutos[int(args[0]) - 1]
         return ("OK", [(b"1 (BODY[] {%d}" % len(bruto), bruto), b")"])
 
@@ -178,6 +228,9 @@ class ServidorPOP3:
     def __init__(self, brutos: list[bytes]):
         self.brutos = brutos
         self.chamadas: list[str] = []
+
+    def dele(self, numero):
+        raise AssertionError("a ponte apagou um recado da caixa postal")
 
     def user(self, usuario):
         self.chamadas.append(f"user:{usuario}")
@@ -210,6 +263,8 @@ class PonteDeEmail(unittest.TestCase):
     def ajustes(self, **campo) -> EmailSettings:
         base = {
             "enabled": True,
+            # a chave do operador fica ligada aqui: estes casos estudam a ponte, nao a trava
+            "fora_do_alcance": True,
             "user": "loja@loja.test.invalid",
             "password_sealed": self.vault.seal(SENHA),
             "bridge_key_sealed": self.vault.seal(CHAVE),
@@ -402,6 +457,26 @@ class ZeroConexaoTeste(PonteDeEmail):
         self.assertEqual(motorista.poll_inbound(), [])
         self.assertEqual(chamada, [])
 
+    def test_a_chave_desligada_segura_a_rede_mesmo_com_a_caixa_ligada(self):
+        """Fora de alcance fechado e a caixa aberta: a ponte continua sem tocar em nada."""
+        motorista = self.motorista(self.ajustes(fora_do_alcance=False))
+
+        def mexer_na_ponte():
+            self.assertIs(motorista.health().available, False)
+            self.assertEqual(motorista.submit(pedido()).outcome, "indisponivel")
+            self.assertEqual(motorista.poll_inbound(), [])
+            self.assertIsNone(motorista.resolve_uncertain(pedido()))
+            self.assertIs(motorista.ligada, False)
+
+        self.assertEqual(self.sob_alarme(mexer_na_ponte, []), [])
+
+    def test_a_chave_ligada_e_o_que_deixa_a_mensagem_sair(self):
+        """Contra-prova do caso acima: armada a mesma conta, o alarme enche uma vez."""
+        motorista = self.motorista(self.ajustes(fora_do_alcance=True))
+        rede = self.sob_alarme(lambda: motorista.submit(pedido()), [])
+        self.assertEqual(len(rede), 1, rede)
+        self.assertIn("smtplib.SMTP_SSL", rede[0])
+
     def test_a_ponte_ligada_sem_cofre_bate_na_porta_do_cofre(self):
         motorista = EmailBridgeDriver(self.ajustes(), vault=None)
 
@@ -412,6 +487,67 @@ class ZeroConexaoTeste(PonteDeEmail):
 
         self.assertEqual(self.sob_alarme(mexer_na_ponte, []), [])
         self.assertIn("cofre", motorista.ultimo_erro)
+
+
+# ------------------------------------------------------- a chave fora de alcance
+
+
+class ForaDeAlcanceTeste(PonteDeEmail):
+    """A caixa ligada nao basta: quem decide sair da rede da loja e o operador.
+
+    Os dois casos que mexem na rede vivem em ZeroConexaoTeste, dono do alarme.
+    """
+
+    def test_ligar_a_caixa_por_si_so_nao_arma_a_saida(self):
+        self.assertIs(EmailSettings(enabled=True).fora_do_alcance, False, "nada se arma sozinho")
+        self.assertIs(EmailSettings.from_dict({"enabled": True}).fora_do_alcance, False)
+        self.assertIs(EmailSettings.from_dict({"enabled": "sim"}).fora_do_alcance, False)
+
+    def test_o_motivo_na_tela_cita_a_chave_e_nao_cita_segredo(self):
+        motorista = self.motorista(self.ajustes(fora_do_alcance=False))
+        saude = motorista.health()
+        self.assertIn("Liga fora de alcance", saude.reason)
+        for segredo in (SENHA, CHAVE):
+            self.assertNotIn(segredo, saude.reason)
+            self.assertNotIn(segredo, str(motorista.describe()))
+
+    def test_o_arquivo_antigo_sem_a_chave_continua_lido_e_desligado(self):
+        """Um messaging.json de antes da chave e lido, e a saida para a rua vem fechada."""
+        de_antes = {
+            "enabled": True,
+            "user": "loja@loja.test.invalid",
+            "password_sealed": self.vault.seal(SENHA),
+            "bridge_key_sealed": self.vault.seal(CHAVE),
+            "smtp_host": "smtp.test.invalid",
+            "imap_host": "imap.test.invalid",
+            "state_path": self.arquivo_de_estado,
+        }
+        settings = EmailSettings.from_dict(de_antes)
+        self.assertIs(settings.enabled, True)
+        self.assertIs(settings.fora_do_alcance, False)
+        self.assertIn("fora_do_alcance", settings.to_dict(), "a chave passa a acompanhar o bloco")
+        gravado = settings.to_dict()
+        self.assertIs(EmailSettings.from_dict(gravado).fora_do_alcance, False, "ler o que gravou nao arma")
+
+    def test_a_descricao_diz_a_chave_como_o_celular_diz_a_dele(self):
+        desligada = self.motorista(self.ajustes(fora_do_alcance=False)).describe()
+        self.assertIs(desligada["fora_do_alcance"], False)
+        self.assertIs(desligada["ligada"], False, "ligada na tela e poder enviar, nao querer")
+        armada = self.motorista(self.ajustes(fora_do_alcance=True)).describe()
+        self.assertIs(armada["fora_do_alcance"], True)
+        self.assertIs(armada["ligada"], True)
+
+    def test_a_chave_desligada_para_mas_nao_realoca_a_origem(self):
+        """Parada e parada: o pedido nao migra para o canal vizinho por conta propria."""
+        caixa = self.motorista(self.ajustes(fora_do_alcance=False))
+        reserva = LoopbackTransportDriver(device_id="ensaio", available=True)
+        registro = TransportRegistry()
+        registro.register(caixa)
+        registro.register(reserva)
+        registro.bind("PDV", "smtp_email")
+        self.assertIs(registro.driver_for("PDV"), caixa, "a origem fica na caixa que o lojista escolheu")
+        self.assertEqual(caixa.submit(pedido()).outcome, "indisponivel")
+        self.assertEqual({"PDV": "smtp_email"}, registro.bindings(), "nada apontou para a reserva")
 
 
 class SondaDeAcessoTeste(PonteDeEmail):
@@ -592,11 +728,19 @@ class EnvioTeste(PonteDeEmail):
         self.assertEqual(str(mail["From"]), "loja@loja.test.invalid")
         self.assertEqual(str(mail["To"]), "loja@loja.test.invalid")
 
-    def test_pedido_de_origem_inexistente_e_recusado(self):
+    def test_pedido_sem_origem_valida_e_recusado(self):
         servidor = ServidorSMTP()
         motorista = self.motorista(smtp_factory=lambda *a: servidor)
-        self.assertEqual(motorista.submit(pedido(origem="BALCAO")).outcome, "recusado")
+        self.assertEqual(motorista.submit(pedido(origem="")).outcome, "recusado")
+        self.assertEqual(motorista.submit(pedido(origem="balcao da loja")).outcome, "recusado")
         self.assertEqual(servidor.enviados, [])
+
+    def test_codigo_novo_da_familia_sai_pela_mesma_caixa(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        resultado = motorista.submit(pedido(origem="INK"))
+        self.assertEqual(resultado.outcome, "aceito")
+        self.assertEqual(corpo_do_mail(servidor.enviados[0])["origem"], "INK")
 
     def test_pedido_sem_numero_valido_e_recusado_antes_de_sair(self):
         servidor = ServidorSMTP()
@@ -854,6 +998,325 @@ class CorrelacaoTeste(PonteDeEmail):
         replies = motorista.poll_inbound()
         escolhidos = [motorista.correlate(reply, [breve("m-1"), breve("m-2")]) for reply in replies]
         self.assertEqual([escolhido.id for escolhido in escolhidos if escolhido], ["m-2"])
+
+
+# ------------------------------------------------------- emoji, payload e registro
+
+
+class EmojiEProtecaoTeste(PonteDeEmail):
+    """A barra dos 480, o que sai na caixa e o que pode ficar no registro.
+
+    Os emojis entram por escape porque a casa nao aceita caractere fora do ASCII
+    nos .py do repositorio: \\U0001F600 e o mesmo sorriso que o lojista digita.
+    """
+
+    #: 1 caractere, 2 unidades UTF-16, 4 bytes UTF-8
+    EMOJI = chr(0x1F600)
+    #: pai + mae + filha amarrados por ZWJ: 5 caracteres, 8 unidades UTF-16, 18 bytes
+    ZWJ = chr(0x200D)
+    FAMILIA = chr(0x1F468) + ZWJ + chr(0x1F469) + ZWJ + chr(0x1F467)
+
+    # ------------------------------------------------------------ a barra dos 480
+
+    def test_a_barra_dos_480_conta_caractere_de_verdade_nao_unidade_utf16(self):
+        texto = self.EMOJI * MAX_TEXTO
+        self.assertEqual(len(texto), MAX_TEXTO, "o contrato conta caracteres, nao bytes")
+        self.assertEqual(len(texto.encode("utf-16-le")) // 2, MAX_TEXTO * 2)
+        self.assertEqual(len(texto.encode("utf-8")), MAX_TEXTO * 4)
+        # quem medisse UTF-16 recusaria um pedido que o Gaspar aceita
+        self.assertEqual(normalizar_texto(texto), texto)
+
+    def test_480_emojis_passam_e_o_481_e_recusado_na_saida(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        cheio = motorista.submit(pedido(text=self.EMOJI * MAX_TEXTO))
+        self.assertEqual(cheio.outcome, "aceito", cheio.reason)
+        self.assertEqual(corpo_do_mail(servidor.enviados[0])["texto"], self.EMOJI * MAX_TEXTO)
+        passou = motorista.submit(pedido(id="m-2", text=self.EMOJI * (MAX_TEXTO + 1)))
+        self.assertEqual(passou.outcome, "recusado")
+        self.assertIn("480", passou.reason)
+        self.assertEqual(len(servidor.enviados), 1, "o que passou da barra nao sai")
+
+    def test_a_familia_de_emojis_conta_por_peca_e_o_corte_nao_estoura(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        texto = self.FAMILIA * (MAX_TEXTO // len(self.FAMILIA))
+        self.assertEqual(len(texto), 480, "96 familias de 5 caracteres")
+        resultado = motorista.submit(pedido(text=texto))
+        self.assertEqual(resultado.outcome, "aceito", resultado.reason)
+        self.assertEqual(corpo_do_mail(servidor.enviados[0])["texto"], texto)
+
+    def test_o_corte_da_leitura_devolve_480_caracteres_que_ainda_sao_utf8(self):
+        bruto = recado(TIPO_RESPOSTA, de=NUMERO, texto=self.EMOJI * 700, referencia="m-1")
+        motorista = self.motorista(imap_factory=lambda *a: ServidorIMAP([bruto]))
+        replies = motorista.poll_inbound()
+        self.assertEqual(len(replies), 1)
+        texto = replies[0].text
+        self.assertEqual(texto, self.EMOJI * MAX_TEXTO)
+        self.assertEqual(len(texto), MAX_TEXTO)
+        texto.encode("utf-8")  # corte por caractere nunca deixa sobrogate solto
+
+    def test_o_corte_no_meio_de_uma_familia_vira_texto_valido(self):
+        """Barra caindo dentro de uma familia: vira glifo incompleto, nunca estouro."""
+        bruto = recado(
+            TIPO_RESPOSTA, de=NUMERO, texto="a" + self.FAMILIA * 100, referencia="m-1"
+        )
+        motorista = self.motorista(imap_factory=lambda *a: ServidorIMAP([bruto]))
+        texto = motorista.poll_inbound()[0].text
+        self.assertEqual(len(texto), MAX_TEXTO)
+        self.assertEqual(texto, ("a" + self.FAMILIA * 100)[:MAX_TEXTO])
+        texto.encode("utf-8")
+
+    def test_a_barra_da_porta_e_a_mesma_do_canal(self):
+        """A porta e o canal usam a mesma regua: mesmo numero, mesmo veredito."""
+        self.assertEqual(len(normalizar_texto(self.EMOJI * MAX_TEXTO)), MAX_TEXTO)
+        with self.assertRaises(ValueError):
+            normalizar_texto(self.EMOJI * (MAX_TEXTO + 1))
+
+    # --------------------------------------------------------- payload enxuto
+
+    def test_o_recado_de_saida_com_emoji_e_ascii_puro_na_fita(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        texto = "Obrigado pela preferencia " + self.EMOJI * 30
+        resultado = motorista.submit(pedido(text=texto))
+        self.assertEqual(resultado.outcome, "aceito", resultado.reason)
+        bruto = bytes(servidor.enviados[0])
+        self.assertTrue(bruto.decode("ascii").isascii(), "o recado inteiro tem de caber em ASCII")
+        self.assertNotIn(NUMERO.encode("ascii"), bruto, "o numero do cliente nao vai na fita")
+        self.assertNotIn(self.EMOJI.encode("utf-8"), bruto, "o emoji nao vai cru para a internet")
+        self.assertNotIn(b"Obrigado", bruto, "o texto do cliente nao vai na fita")
+        self.assertTrue(str(servidor.enviados[0]["Subject"]).isascii())
+        self.assertEqual(corpo_do_mail(servidor.enviados[0])["texto"], texto)
+
+    def test_o_payload_do_pedido_so_tem_os_oito_porteiros(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        motorista.submit(pedido(text=self.EMOJI * 10))
+        corpo = corpo_do_mail(servidor.enviados[0])
+        self.assertEqual(
+            set(corpo),
+            {"v", "tipo", "referencia", "origem", "id_externo", "para", "texto", "quando"},
+            "nada alem dos porteiros do contrato sai na caixa",
+        )
+        self.assertNotIn("nome", corpo)
+        self.assertNotIn("email", corpo)
+
+    # ------------------------------------------- meio emoji: recusa, nao maquiagem
+
+    def test_meio_emoji_partido_e_recusado_sem_deixar_rastro_no_motivo(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        resultado = motorista.submit(pedido(text="ok " + "\ud83d"))
+        self.assertEqual(resultado.outcome, "recusado")
+        self.assertEqual(resultado.reason, "a mensagem tem caracteres que o celular nao aceita")
+        self.assertTrue(resultado.reason.isascii(), "o motivo tem de poder ser gravado em UTF-8")
+        self.assertNotIn("\ud83d", resultado.reason)
+        self.assertEqual(servidor.enviados, [], "meio emoji nao vira mensagem maquiada")
+
+    def test_a_mesma_recusa_vale_para_o_canal_do_celular(self):
+        """Paridade de protocolo: os dois canais recusam com a mesma frase."""
+        com = self.motorista(smtp_factory=lambda *a: ServidorSMTP())
+        motivo_email = com.submit(pedido(text="\ud83d")).reason
+        with self.assertRaises(android_lan.AndroidLanError) as caixa:
+            android_lan._json_seguro({"texto": "\ud83d"})
+        self.assertEqual(motivo_email, str(caixa.exception))
+
+    # ---------------------------------------------------- segredo fora do registro
+
+    def test_o_servidor_que_ecoa_a_senha_na_saida_nao_deixa_a_senha_no_motivo(self):
+        em_base64 = base64.b64encode(SENHA.encode("utf-8")).decode("ascii")
+        servidor = ServidorSMTP(erro_login=RuntimeError(f"auth recusada: {SENHA} / {em_base64}"))
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        resultado = motorista.submit(pedido())
+        self.assertEqual(resultado.outcome, "recusado")
+        self.assertIn("credencial", resultado.reason)
+        self.assertNotIn(SENHA, resultado.reason)
+        self.assertNotIn(em_base64, resultado.reason)
+        self.assertNotIn(motorista.settings.password_sealed, resultado.reason)
+
+    def test_toda_saida_que_ecoa_a_senha_devolve_motivo_limpo(self):
+        """Recusa e duvida passam pela mesma faxina: o motivo pode ir para a tela."""
+        em_base64 = base64.b64encode(SENHA.encode("utf-8")).decode("ascii")
+        eco = " " + SENHA + " " + em_base64
+
+        class CaiNoMeio(ServidorSMTP):
+            def send_message(self, mail):
+                raise OSError("soquete fechado depois de" + eco)
+
+        casos = [
+            ("recusado", ServidorSMTP(excecao_envio=smtplib.SMTPDataError(500, ("corpo rejeitado:" + eco).encode()))),
+            ("incerto", CaiNoMeio()),
+        ]
+        for veredito, servidor in casos:
+            motorista = self.motorista(smtp_factory=lambda *a: servidor)
+            resultado = motorista.submit(pedido())
+            self.assertEqual(resultado.outcome, veredito, resultado.reason)
+            self.assertNotIn(SENHA, resultado.reason, veredito)
+            self.assertNotIn(em_base64, resultado.reason, veredito)
+            self.assertIn("***", resultado.reason, veredito)
+
+    def test_a_caixa_que_ecoa_a_senha_na_leitura_limpa_o_registro(self):
+        """Servidor que devolve o que recebeu na autenticacao nao manda a senha para o log."""
+        em_base64 = base64.b64encode(SENHA.encode("utf-8")).decode("ascii")
+        caixa = ServidorIMAP([], erro_login=imaplib.IMAP4.abort("login falhou " + SENHA + " " + em_base64))
+        motorista = self.motorista(imap_factory=lambda *a: caixa, smtp_factory=lambda *a: ServidorSMTP())
+        self.assertEqual(motorista.poll_inbound(), [])
+        self.assertIn("IMAP", motorista.ultimo_erro)
+        self.assertNotIn(SENHA, motorista.ultimo_erro)
+        self.assertNotIn(em_base64, motorista.ultimo_erro)
+        saude = motorista.health()
+        self.assertTrue(saude.available, "leitura ruim nao desliga a saida")
+        self.assertNotIn(SENHA, saude.reason)
+        painel = json.dumps(motorista.describe())
+        self.assertNotIn(SENHA, painel)
+        self.assertNotIn(motorista.settings.bridge_key_sealed, painel)
+        sonda = motorista.testar_acesso()
+        self.assertNotIn(SENHA, sonda.reason)
+        self.assertIn("IMAP:", sonda.reason)
+        self.assertIn("***", sonda.reason)
+
+    # --------------------------------------------- a caixa postal fica como estava
+
+    def test_a_ponte_nao_marca_nao_move_nao_apaga_nada_na_caixa(self):
+        brutos = [
+            recado(TIPO_RESPOSTA, de=NUMERO, texto="quero sim", referencia="m-1"),
+            recado(TIPO_COMPROVANTE, para=NUMERO, estado=ESTADO_ENTREGUE, referencia="m-1"),
+        ]
+        caixa = ServidorIMAP(brutos)
+        motorista = self.motorista(imap_factory=lambda *a: caixa)
+        self.assertEqual(len(motorista.poll_inbound()), 2)
+        self.assertEqual(
+            sorted({chamada.split(":")[0] for chamada in caixa.chamadas}),
+            ["fetch", "login", "logout", "search", "select"],
+            "fora ler e sair, a ponte nao tem verbo na caixa",
+        )
+        self.assertEqual(caixa.mutacoes, [])
+        self.assertEqual(caixa.itens_buscados, ["(BODY.PEEK[])", "(BODY.PEEK[])"])
+
+    def test_o_estado_da_caixa_so_guarda_carimbo_opaco(self):
+        bruto = recado(
+            TIPO_RESPOSTA,
+            de=NUMERO,
+            texto="quero sim",
+            referencia="m-1",
+            message_id="<carimbo-1@gaspar.local>",
+        )
+        motorista = self.motorista(imap_factory=lambda *a: ServidorIMAP([bruto]))
+        motorista.poll_inbound()
+        self.assertEqual(motorista.estado.lidos, ["<carimbo-1@gaspar.local>"])
+        gravado = Path(self.arquivo_de_estado).read_text(encoding="utf-8")
+        self.assertNotIn(NUMERO, gravado, "o numero do cliente nao fica no estado da ponte")
+        self.assertNotIn("celular@", gravado, "o endereco do celular nao fica no estado")
+        self.assertNotIn("loja.test.invalid", gravado)
+        self.assertIn("carimbo-1", gravado)
+
+    def test_a_lista_de_lidos_e_o_rollo_dos_recibos_tem_teto(self):
+        """O teto e o orcamento publicado: 400 carimbos lidos, 200 comprovantes."""
+        self.assertEqual((LIMITE_LIDOS, LIMITE_RECIBOS), (400, 200))
+        estado = BridgeState(self.base / "teto.json")
+        for numero in range(LIMITE_LIDOS + 40):
+            estado.marcar_lido(f"c-{numero}")
+        self.assertEqual(len(estado.lidos), 400)
+        self.assertFalse(estado.ja_lido("c-0"))
+        self.assertTrue(estado.ja_lido("c-40"))
+        self.assertTrue(estado.ja_lido(f"c-{LIMITE_LIDOS + 39}"))
+        for numero in range(LIMITE_RECIBOS + 40):
+            estado.registrar_recibo(f"m-{numero}", ESTADO_ENTREGUE)
+        self.assertEqual(len(estado.recibos), 200)
+        self.assertEqual(estado.recibo_de("m-0"), "")
+        estado.gravar()
+        self.assertTrue((self.base / "teto.json").exists())
+
+
+class FilaNaoGuardaSegredoTeste(PonteDeEmail):
+    """O que sobra gravado quando o servidor devolve o proprio segredo no erro.
+
+    O grupo de cima confere o motorista sozinho. Aqui o pedido entra pela fila de
+    verdade e sai pelo motor de verdade: a linha do pedido, o rastro que o painel
+    percorre e a frase da barra sao exatamente o que a loja vai ler amanha.
+    """
+
+    EMOJI = chr(0x1F600)
+
+    def setUp(self):
+        super().setUp()
+        self.loja = MessageStore(self.base / "messaging.db", self.vault)
+        self.addCleanup(lambda: self.loja.close())
+        self.registro = TransportRegistry()
+        self.barra: list[str] = []
+
+    def despachar(self, servidor, **fabrica) -> tuple:
+        """Um pedido real na fila real, tratado por uma unica ronda do motor."""
+        motorista = self.motorista(smtp_factory=lambda *a: servidor, **fabrica)
+        self.registro.register(motorista)
+        self.registro.bind("PDV", motorista.name)
+        pedido_, _ = self.loja.enqueue(
+            origem="PDV",
+            external_id="pdv-100",
+            recipient=NUMERO,
+            text="Retire sua encomenda " + self.EMOJI,
+            idempotency_key="k-sonda",
+        )
+        Dispatcher(self.loja, self.registro, max_attempts=1, on_log=self.barra.append).run_once()
+        return motorista, pedido_
+
+    def segredos(self, motorista) -> list[str]:
+        em_base64 = base64.b64encode(SENHA.encode("utf-8")).decode("ascii")
+        return [
+            SENHA,
+            em_base64,
+            motorista.settings.password_sealed,
+            motorista.settings.bridge_key_sealed,
+        ]
+
+    def test_a_recusa_que_ecoa_a_senha_grava_motivo_limpo_na_fila(self):
+        servidor = ServidorSMTP(erro_login=RuntimeError("auth recusada: " + SENHA))
+        motorista, pedido_ = self.despachar(servidor)
+        atual = self.loja.get("PDV", pedido_.id)
+        self.assertEqual(atual.status, "falhou", "sem tentativa sobra, o pedido fecha")
+        self.assertIn("credencial", atual.motivo, "o motivo tem de dizer o que fazer")
+        trilha = " | ".join(item.motivo for item in self.loja.events_since("PDV"))
+        visto = atual.motivo + " | " + trilha + " | " + " | ".join(self.barra)
+        for segredo in self.segredos(motorista):
+            self.assertNotIn(segredo, visto)
+
+    def test_a_duvida_no_meio_tambem_grava_motivo_limpo_na_fila(self):
+        class EcoaNaEntrega(ServidorSMTP):
+            def send_message(self, mail):
+                raise OSError("a conexao caiu logo apos " + SENHA)
+
+        motorista, pedido_ = self.despachar(EcoaNaEntrega())
+        atual = self.loja.get("PDV", pedido_.id)
+        self.assertEqual(atual.status, "incerto", "o que pode ter saido espera humano")
+        trilha = " | ".join(item.motivo for item in self.loja.events_since("PDV"))
+        visto = atual.motivo + " | " + trilha + " | " + " | ".join(self.barra)
+        for segredo in self.segredos(motorista):
+            self.assertNotIn(segredo, visto)
+
+    def test_o_arquivo_da_fila_nao_tem_senha_numero_nem_texto(self):
+        servidor = ServidorSMTP(erro_login=RuntimeError("auth recusada: " + SENHA))
+        motorista, pedido_ = self.despachar(servidor)
+        disco = b""
+        for sufixo in ("", "-wal", "-shm"):
+            caminho = Path(str(self.base / "messaging.db") + sufixo)
+            if caminho.exists():
+                disco += caminho.read_bytes()
+        for segredo in self.segredos(motorista):
+            self.assertNotIn(segredo.encode("utf-8"), disco)
+        self.assertNotIn(NUMERO.encode("utf-8"), disco, "o numero do cliente fica selado")
+        self.assertNotIn("Retire sua encomenda".encode("utf-8"), disco)
+        self.assertIn("credencial".encode("utf-8"), disco, "o diagnostico continua no disco")
+
+    def test_o_recado_com_emoji_volta_inteiro_da_fila(self):
+        """O mesmo texto que o PDV escreve passa selo, cofre, fila e motorista."""
+        servidor = ServidorSMTP()
+        motorista, pedido_ = self.despachar(servidor)
+        atual = self.loja.get("PDV", pedido_.id)
+        self.assertEqual(atual.text, "Retire sua encomenda " + self.EMOJI)
+        self.assertEqual(atual.recipient, NUMERO)
+        self.assertEqual(atual.status, "enviado")
+        self.assertEqual(corpo_do_mail(servidor.enviados[0])["texto"], atual.text)
 
 
 if __name__ == "__main__":

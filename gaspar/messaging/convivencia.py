@@ -20,7 +20,7 @@ conexao para descobrir de quem e o celular.
 
 from __future__ import annotations
 
-from .model import ORIGENS
+from .model import validar_origem
 from .transports.android_lan import NOME_MOTORISTA as NOME_MEIO_CELULAR
 
 __all__ = [
@@ -32,15 +32,23 @@ __all__ = [
 
 
 def origens_com_celular(config: object) -> tuple[str, ...]:
-    """Origens cuja escolha de meio e o celular pela rede local."""
+    """Origens cuja escolha de meio e o celular pela rede local.
+
+    Percorre o que o arquivo diz, nao a lista de produtos do codigo: um codigo novo
+    reservado para o celular conta igual ao PDV e ao Hub.
+    """
     escolhas = getattr(config, "transports", None) or {}
     if not isinstance(escolhas, dict):
         return ()
-    return tuple(
-        origem
-        for origem in ORIGENS
-        if str(escolhas.get(origem) or "").strip() == NOME_MEIO_CELULAR
-    )
+    citadas = []
+    for chave, nome in escolhas.items():
+        try:
+            origem = validar_origem(chave)
+        except ValueError:
+            continue
+        if str(nome or "").strip() == NOME_MEIO_CELULAR:
+            citadas.append(origem)
+    return tuple(sorted(citadas))
 
 
 def motor_ligado(config: object) -> bool:

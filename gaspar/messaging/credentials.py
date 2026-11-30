@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 
 from .errors import CredentialError
-from .model import ORIGENS, validar_origem
+from .model import ORIGENS_CONHECIDAS, validar_origem
 from .vault import Vault
 
 TOKEN_BYTES = 32
@@ -171,6 +171,6 @@ class CredentialVault:
             }
             for row in rows
         }
-        for origin in ORIGENS:
+        for origin in ORIGENS_CONHECIDAS:
             result.setdefault(origin, {"emitida_em": 0.0, "girada_em": 0.0, "assinatura": False})
         return result

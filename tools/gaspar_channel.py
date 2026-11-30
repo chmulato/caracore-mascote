@@ -700,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
         "prova", help="repete o aceite da release no canal oficial e no espelho do gateway"
     )
     prova_cmd.add_argument("--tag", help="etiqueta gaspar-vX.Y.Z (padrao: a mais nova publicada)")
-    prova_cmd.add_argument("--url", help="canal oficial (padrao: o da configuracao)")
+    prova_cmd.add_argument("--url", help="canal publicado (padrao: o da configuracao)")
     prova_cmd.add_argument("--mirror", help="espelho no gateway (padrao: o da configuracao)")
     prova_cmd.add_argument(
         "--tentativas",
@@ -713,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
         "monitor", help="confere o canal ja publicado (uso agendado, sem release nova)"
     )
     monitor_cmd.add_argument("--tag", help="etiqueta esperada no canal (padrao: a mais nova publicada)")
-    monitor_cmd.add_argument("--url", help="canal oficial (padrao: o da configuracao)")
+    monitor_cmd.add_argument("--url", help="canal publicado (padrao: o da configuracao)")
     monitor_cmd.add_argument("--mirror", help="espelho no gateway (padrao: o da configuracao)")
 
     try:
@@ -723,22 +723,22 @@ def main(argv: list[str] | None = None) -> int:
             iniciar_chave(args.key)
             return 0
         if args.comando == "check":
-            conferir_url(args.url or config["channel_url"], args.expect)
+            conferir_url(args.url or config["url_de_publicacao"], args.expect)
             return 0
         if args.comando == "monitor":
-            espelho = args.mirror or str(config.get("mirror_url") or "").strip()
+            espelho = args.mirror or str(config.get("url_de_gateway") or "").strip()
             if not espelho:
-                raise Falha("mirror_url ausente em release/channel.json; use --mirror")
-            monitor(config, args.url or config["channel_url"], espelho, args.tag)
+                raise Falha("url_de_gateway ausente em release/channel.json; use --mirror")
+            monitor(config, args.url or config["url_de_publicacao"], espelho, args.tag)
             return 0
         if args.comando == "prova":
-            espelho = args.mirror or str(config.get("mirror_url") or "").strip()
+            espelho = args.mirror or str(config.get("url_de_gateway") or "").strip()
             if not espelho:
-                raise Falha("mirror_url ausente em release/channel.json; use --mirror")
+                raise Falha("url_de_gateway ausente em release/channel.json; use --mirror")
             prova(
                 config,
                 args.tag,
-                args.url or config["channel_url"],
+                args.url or config["url_de_publicacao"],
                 espelho,
                 args.tentativas,
             )
@@ -764,7 +764,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"obrigatoria: {'sim' if payload['mandatory'] else 'nao'}")
         if args.publish:
             publicar(config, args.tag, alvo, not args.no_wait)
-            conferir_url(config["channel_url"], versao, tentativas=7)
+            # A prova espera o endereco que a esteira escreve: o gateway guarda a
+            # resposta por ate 5 minutos, e as sete tentativas cobrem ~60 segundos.
+            conferir_url(config["url_de_publicacao"], versao, tentativas=7)
         return 0
     except Falha as exc:
         print(f"ERRO: {exc}", file=sys.stderr)

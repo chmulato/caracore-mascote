@@ -70,6 +70,8 @@ class SmsConfig:
     last_diagnostic_battery_ok: bool = False
     last_diagnostic_message: str = ""
     path: str = field(default="", repr=False, compare=False)
+    #: o que o arquivo tem e esta versao ainda nao conhece; volta igual ao regrava
+    desconhecidas: dict = field(default_factory=dict, repr=False, compare=False)
 
     def ensure_secrets(self) -> None:
         if not self.shared_secret_b64:
@@ -161,10 +163,15 @@ class SmsConfig:
         target = Path(path or self.path or (data_dir() / CONFIG_FILENAME))
         self.path = str(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        data = {item.name: getattr(self, item.name) for item in fields(self) if item.name != "path"}
+        conhecidos = {
+            item.name: getattr(self, item.name)
+            for item in fields(self)
+            if item.name not in ("path", "desconhecidas")
+        }
+        gravado = {**(self.desconhecidas or {}), **conhecidos}
         tmp = target.with_suffix(target.suffix + ".tmp")
         with _SAVE_LOCK:
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.write_text(json.dumps(gravado, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(tmp, target)
         try:
             os.chmod(target, 0o600)
@@ -251,6 +258,10 @@ def load_config(path: Path | None = None) -> SmsConfig:
         raw = {}
     if isinstance(raw, dict):
         _coerce(config, raw)
+        conhecidos = {item.name for item in fields(SmsConfig)} - {"path", "desconhecidas"}
+        config.desconhecidas = {
+            chave: valor for chave, valor in raw.items() if chave not in conhecidos
+        }
     _clamp(config)
     config.ensure_secrets()
     config.save(target)

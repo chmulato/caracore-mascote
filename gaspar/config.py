@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .paths import config_path
@@ -37,6 +37,8 @@ class Settings:
     only_when_idle: bool = True
     idle_seconds: int = 60
     pause_fullscreen: bool = True
+    #: o que o arquivo tem e esta versao ainda nao conhece; volta igual ao regrava
+    desconhecidas: dict = field(default_factory=dict, repr=False, compare=False)
 
 
 def _clamp_interval(value: object, fallback: int = 300) -> int:
@@ -57,7 +59,10 @@ def load_settings(path: Path | None = None) -> Settings:
     if not isinstance(raw, dict):
         return settings
 
-    known = {field.name for field in fields(Settings)}
+    known = {item.name for item in fields(Settings)}
+    settings.desconhecidas = {
+        key: value for key, value in raw.items() if key not in known
+    }
     for key, value in raw.items():
         if key not in known:
             continue
@@ -86,8 +91,10 @@ def save_settings(settings: Settings, path: Path | None = None) -> None:
     target = path or config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = asdict(settings)
+    extras = payload.pop("desconhecidas", None)
     payload["interval"] = _clamp_interval(payload["interval"])
     payload["opacity"] = max(50, min(100, int(payload["opacity"])))
+    gravado = {**(extras or {}), **payload}
     temp = target.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temp.write_text(json.dumps(gravado, indent=2), encoding="utf-8")
     os.replace(temp, target)

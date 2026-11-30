@@ -18,7 +18,7 @@ from .config import MessagingConfig, load_config
 from .credentials import Credential, CredentialVault
 from .dispatcher import Dispatcher
 from .local_api import MessagingApi
-from .model import ORIGENS
+from .model import ORIGENS_CONHECIDAS
 from .store import MessageStore
 from .transports import TransportRegistry, UnknownTransport
 from .transports.factory import montar_registry
@@ -147,9 +147,18 @@ class MessagingService:
         )
 
     def bind_transports(self) -> dict[str, str]:
-        """Aplica a escolha de meio por origem. Meio inexistente deixa a origem desligada."""
+        """Aplica a escolha de meio por origem. Meio inexistente deixa a origem desligada.
+
+        A lista e o que a barra tem de verdade: os produtos conhecidos, quem tem
+        meio escolhido no arquivo e quem ja tem motorista ligado. Um codigo novo
+        se liga sem esperar versao nova, e um meio tirado do arquivo se desliga
+        na passada seguinte.
+        """
         resultado: dict[str, str] = {}
-        for origem in ORIGENS:
+        origens = sorted(
+            set(ORIGENS_CONHECIDAS) | set(self.config.transports) | set(self.registry.bindings())
+        )
+        for origem in origens:
             nome = self.config.transport_for(origem)
             if not nome:
                 self.registry.unbind(origem)

@@ -12,7 +12,6 @@ from __future__ import annotations
 import threading
 
 from .model import (
-    ORIGENS,
     STATUS_ENVIADO,
     STATUS_FALHOU,
     STATUS_FILA,
@@ -65,12 +64,20 @@ class Dispatcher:
     # ---------------------------------------------------------------- enviar
 
     def run_once(self) -> int:
-        """Tenta um pedido de cada origem, alternando quem comeca. Devolve quantos tratou."""
+        """Tenta um pedido de cada origem com fila, alternando quem comeca. Devolve quantos tratou.
+
+        A lista vem do banco, nao do codigo: produto que chegou pelo arquivo entra na
+        ronda na passada seguinte, e origem sem pedido esperando nao gasta checagem de
+        meio. O cursor roda sobre o tamanho da lista do momento.
+        """
+        com_fila = list(self.store.origens_pendentes())
+        if not com_fila:
+            return 0
         with self._lock:
-            start = self._cursor % len(ORIGENS)
+            start = self._cursor % len(com_fila)
             self._cursor += 1
         handled = 0
-        for origem in ORIGENS[start:] + ORIGENS[:start]:
+        for origem in com_fila[start:] + com_fila[:start]:
             try:
                 if self._pump(origem):
                     handled += 1

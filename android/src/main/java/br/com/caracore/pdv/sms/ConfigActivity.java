@@ -31,6 +31,7 @@ public class ConfigActivity extends Activity {
     private Switch switchAtivo;
     private TextView textStatus;
     private TextView textPareamento;
+    private TextView textStatusCifra;
     private TextView textStatusLicenca;
     private TextView textStatusBackupCard;
     private TextView textDataHoraBackupCard;
@@ -44,6 +45,7 @@ public class ConfigActivity extends Activity {
             prefs = new SmsPreferences(this);
             textStatus = findViewById(R.id.textStatus);
             textPareamento = findViewById(R.id.textPareamento);
+            textStatusCifra = findViewById(R.id.textStatusCifra);
             switchAtivo = findViewById(R.id.switchAtivo);
             textStatusLicenca = findViewById(R.id.textStatusLicenca);
             textStatusBackupCard = findViewById(R.id.textStatusBackupCard);
@@ -57,6 +59,7 @@ public class ConfigActivity extends Activity {
             switchAtivo.setChecked(prefs.isAtivo());
             atualizarStatus();
             atualizarPareamento();
+            atualizarStatusCifra();
             atualizarStatusLicenca();
             atualizarStatusBackup();
 
@@ -167,6 +170,7 @@ public class ConfigActivity extends Activity {
         if (new PareamentoPorOrigem(prefs::getGatewaySecretFor, new B64DoAparelho()).pareado()) {
             startService(new Intent(this, GatewayListenerService.class));
         }
+        atualizarStatusCifra();
     }
 
     @Override
@@ -308,6 +312,46 @@ public class ConfigActivity extends Activity {
                 .origensPareadas();
         textPareamento.setText(pareadas.isEmpty() ? getString(R.string.config_pareado_nenhum)
                 : getString(R.string.config_pareado_com, pareadas.replace(" ", " e ")));
+    }
+
+    /**
+     * O sigilo das ordens entre o computador e este celular, dito em linguagem de balcao.
+     * A tela nunca mostra segredo nenhum: so diz se ele esta de pe, ou o que fazer com ele.
+     */
+    private void atualizarStatusCifra() {
+        if (textStatusCifra == null) return;
+        CarimboDeFormato.Estado estado = estadoDoSigilo();
+        if (estado == CarimboDeFormato.Estado.ABRE) {
+            textStatusCifra.setText(R.string.config_cifra_ok);
+            textStatusCifra.setTextColor(getResources().getColor(R.color.status_on, getTheme()));
+            return;
+        }
+        if (estado == CarimboDeFormato.Estado.FORMATO_MAIS_NOVO) {
+            textStatusCifra.setText(R.string.config_cifra_app_mais_novo);
+        } else if (estado == CarimboDeFormato.Estado.NENHUM) {
+            textStatusCifra.setText(R.string.config_cifra_sem_pareamento);
+        } else {
+            textStatusCifra.setText(R.string.config_cifra_refazer);
+        }
+        if (estado != CarimboDeFormato.Estado.NENHUM) {
+            textStatusCifra.setTextColor(getResources().getColor(R.color.status_off, getTheme()));
+        }
+    }
+
+    /**
+     * O retrato do sigilo. O aviso que a ultima fala deixou pesa mais que o estado de agora:
+     * o par de chaves do celular se refaz sozinho, mas o pareamento com o computador nao.
+     */
+    private CarimboDeFormato.Estado estadoDoSigilo() {
+        String gravado = prefs.getE2eAviso();
+        if (gravado != null) {
+            try {
+                return CarimboDeFormato.Estado.valueOf(gravado);
+            } catch (IllegalArgumentException deOutraVersao) {
+                return CarimboDeFormato.Estado.FORMATO_MAIS_NOVO;
+            }
+        }
+        return E2ECrypto.estado(this);
     }
 
     private void atualizarStatusEmail() {

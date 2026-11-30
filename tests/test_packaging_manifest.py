@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
+
+from gaspar import updates
 
 RAIZ = Path(__file__).resolve().parents[1]
 SPECS = (
@@ -22,7 +25,26 @@ SPECS = (
     RAIZ / "packaging" / "linux" / "gaspar.spec",
 )
 ARQUIVO_VERIFICADOR = RAIZ / "packaging" / "verifica_pacote.py"
+ARQUIVO_ISS = RAIZ / "packaging" / "windows" / "gaspar.iss"
+EMBALADOR_WINDOWS = RAIZ / "packaging" / "windows" / "build_windows.py"
 PACOTE_MENSAGERIA = "gaspar.messaging"
+
+
+def _modulo_embalador():
+    """O empacotador do Windows, carregado pelo caminho (nao e um pacote)."""
+    espec = importlib.util.spec_from_file_location("build_windows_gaspar", EMBALADOR_WINDOWS)
+    modulo = importlib.util.module_from_spec(espec)
+    espec.loader.exec_module(modulo)
+    return modulo
+
+
+def literal_de_versao_do_iss(texto: str) -> tuple[str | None, bool]:
+    """Devolve o ``#define MyAppVersion "..."`` e se ele esta dentro de ``#ifndef``."""
+    achado = re.search(r'#define\s+MyAppVersion\s+"([^"]*)"', texto)
+    if not achado:
+        return None, False
+    antes = texto[: achado.start()]
+    return achado.group(1), "#ifndef MyAppVersion" in antes
 
 
 def carregar_verificador():
@@ -114,6 +136,54 @@ class PackagingManifestTestCase(unittest.TestCase):
         listados = set(nomes_de_gaspar_no_spec(spec_falso))
         self.assertEqual(len(esperados) - 1, len(listados))
         self.assertEqual([esperados[-1]], sorted(self.esperados - listados))
+
+
+class VersaoDoInstaladorTest(unittest.TestCase):
+    """A versao do instalador tem um unico dono: ``gaspar.__version__``.
+
+    O empacotador le a versao do codigo e passa ``/DMyAppVersion=`` ao ISCC, e a
+    esteira recusa a etiqueta ``gaspar-vX.Y.Z`` que nao bate. O que este caso
+    guarda e o degrau de baixo: o literal dentro do ``#ifndef`` do ``gaspar.iss``,
+    que so vale para quem compila a ma no com o ISCC direto na linha de comando.
+    Se ele divergir, o pacote sai com a etiqueta de dentro do instalador trocada -
+    o que a prova pos-publicacao do canal nao ve, porque o manifesto e montado a
+    partir da release.
+    """
+
+    def test_o_embalador_le_a_versao_do_codigo(self):
+        embalador = _modulo_embalador()
+        self.assertEqual(updates.__version__, embalador.read_version())
+
+    def test_a_fallback_do_iss_bate_com_a_versao_do_codigo(self):
+        texto = ARQUIVO_ISS.read_text(encoding="utf-8")
+        literal, protegido = literal_de_versao_do_iss(texto)
+        self.assertTrue(protegido, "o #define MyAppVersion perdeu o #ifndef que o cerca")
+        self.assertEqual(
+            updates.__version__,
+            literal,
+            "compile a mao sairia com versao diferente do codigo",
+        )
+
+    def test_a_fallback_aparece_na_linha_de_exemplo_do_topo(self):
+        # A linha 3 ensina o comando manual; se ela ficar velha, o integrador
+        # digita uma versao que nao existe e o #ifndef nem chega a valer.
+        topo = ARQUIVO_ISS.read_text(encoding="utf-8").splitlines()[:4]
+        exemplo = [linha for linha in topo if "ISCC.exe" in linha]
+        self.assertTrue(exemplo, "sumiu o exemplo de linha de comando no cabecalho")
+        self.assertIn(f"/DMyAppVersion={updates.__version__}", exemplo[0])
+
+    def test_a_guarda_morde_com_um_literal_divergente(self):
+        """Sem esta prova, a leitura do #define acima poderia estar sempre vazia."""
+        texto = ARQUIVO_ISS.read_text(encoding="utf-8")
+        literal, protegido = literal_de_versao_do_iss(texto)
+        velho = "\n".join(
+            linha.replace(f'MyAppVersion "{literal}"', 'MyAppVersion "0.0.1"')
+            for linha in texto.splitlines()
+        )
+        outra, ainda_protegida = literal_de_versao_do_iss(velho)
+        self.assertEqual("0.0.1", outra)
+        self.assertTrue(ainda_protegida)
+        self.assertNotEqual(outra, updates.__version__)
 
 
 if __name__ == "__main__":

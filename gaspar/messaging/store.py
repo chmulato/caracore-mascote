@@ -30,7 +30,7 @@ from .model import (
     EVENTO_FALHA,
     EVENTO_INCERTA,
     EVENTO_RECEBIDA,
-    ORIGENS,
+    ORIGENS_CONHECIDAS,
     STATUS_ENTREGUE,
     STATUS_ENVIANDO,
     STATUS_ENVIADO,
@@ -49,7 +49,7 @@ from .model import (
 from .transport import InboundReply
 from .vault import Vault
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DOMAIN_EXTERNAL = "id_externo"
 DOMAIN_RECIPIENT = "destino"
 MAX_MOTIVO = 200
@@ -61,10 +61,9 @@ _EVENT_BY_STATUS = {
     STATUS_INCERTO: EVENTO_INCERTA,
 }
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS messages (
+_MESSAGES_DDL = """CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
-    origem TEXT NOT NULL CHECK (origem IN ('PDV', 'HUB')),
+    origem TEXT NOT NULL,
     external_id_enc TEXT NOT NULL,
     idempotency_key TEXT NOT NULL,
     recipient_enc TEXT NOT NULL,
@@ -82,10 +81,38 @@ CREATE TABLE IF NOT EXISTS messages (
     delivered_at REAL NOT NULL DEFAULT 0,
     finished_at REAL NOT NULL DEFAULT 0,
     UNIQUE (origem, idempotency_key)
-);
-CREATE INDEX IF NOT EXISTS ix_messages_claim ON messages (origem, status, created_at);
+)"""
+
+#: as colunas de ``messages`` na ordem do desenho. E a lista que a migracao 1 -> 2
+#: copia: uma tabela antiga sem alguma delas nao e desta migracao.
+_MESSAGE_COLUMNS = (
+    "id",
+    "origem",
+    "external_id_enc",
+    "idempotency_key",
+    "recipient_enc",
+    "recipient_tag",
+    "text_enc",
+    "status",
+    "motivo",
+    "transport",
+    "device_id",
+    "reference",
+    "attempts",
+    "created_at",
+    "updated_at",
+    "sent_at",
+    "delivered_at",
+    "finished_at",
+)
+
+_MESSAGES_INDEXES = """CREATE INDEX IF NOT EXISTS ix_messages_claim ON messages (origem, status, created_at);
 CREATE INDEX IF NOT EXISTS ix_messages_external ON messages (origem, external_id_enc, created_at);
-CREATE INDEX IF NOT EXISTS ix_messages_recipient ON messages (recipient_tag, created_at);
+CREATE INDEX IF NOT EXISTS ix_messages_recipient ON messages (recipient_tag, created_at);"""
+
+_SCHEMA = f"""
+{_MESSAGES_DDL};
+{_MESSAGES_INDEXES}
 
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,6 +170,81 @@ def _external_lido(origem: str, blob: str, vault: Vault) -> str:
     return texto[len(prefixo) :] if texto.startswith(prefixo) else texto
 
 
+_TEMP_TABLE = "messages__v2"
+
+
+def _user_version(conn: sqlite3.Connection) -> int:
+    row = conn.execute("PRAGMA user_version").fetchone()
+    try:
+        return int(row[0])
+    except (TypeError, ValueError, IndexError):
+        return 0
+
+
+def _colunas_da_tabela(conn: sqlite3.Connection, tabela: str) -> list[str]:
+    return [str(row["name"]) for row in conn.execute(f"PRAGMA table_info({tabela})")]
+
+
+def _trava_de_origem_na_tabela(conn: sqlite3.Connection) -> bool:
+    """A tabela lista sozinha as origens que ela aceita? E isso que a versao 2 remove."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+    ).fetchone()
+    if row is None:
+        return False
+    return "check (origem in" in str(row[0] or "").lower()
+
+
+def migrar(conn: sqlite3.Connection, *, destino: int = SCHEMA_VERSION) -> dict:
+    """Prepara a fila para o schema da casa sem perder nenhum registro.
+
+    A versao 1 guardava a lista de produtos dentro da propria tabela
+    (``CHECK (origem IN ('PDV', 'HUB'))``). SQLite nao tira uma restricao dessas com
+    ALTER: a saida e reconstruir a tabela e copiar as linhas. So ``messages`` tinha a
+    trava - ``events``, ``counters`` e ``inbounds`` ja anotavam a origem como texto
+    livre - entao a migracao toca uma tabela e nao quatro.
+
+    Idempotente: arquivo novo (sem ``messages``) so leva o carimbo do construtor, e
+    fila ja no ``user_version`` pedido nao se mexe. Se a copia nao bater linha a
+    linha, a tabela nova cai e o erro sobe com a antiga intacta no lugar: dado
+    existente nunca se descarta para o motor abrir.
+    """
+    atual = _user_version(conn)
+    relatorio = {"de": atual, "para": destino, "reconstruiu": False, "linhas": 0}
+    if atual >= destino:
+        relatorio["motivo"] = "fila ja no schema atual"
+        return relatorio
+    colunas = _colunas_da_tabela(conn, "messages")
+    if not colunas:
+        relatorio["motivo"] = "fila ainda nao criada"
+        return relatorio
+    faltando = [nome for nome in _MESSAGE_COLUMNS if nome not in colunas]
+    if faltando:
+        raise StorageError("fila com colunas desconhecidas: " + ", ".join(faltando))
+    if not _trava_de_origem_na_tabela(conn):
+        relatorio["motivo"] = "tabela ja sem trava de origem"
+        return relatorio
+
+    lista = ", ".join(_MESSAGE_COLUMNS)
+    antes = int(conn.execute("SELECT COUNT(*) AS n FROM messages").fetchone()["n"])
+    conn.execute(f"DROP TABLE IF EXISTS {_TEMP_TABLE}")
+    conn.execute(_MESSAGES_DDL.replace("messages", _TEMP_TABLE, 1))
+    conn.execute(f"INSERT INTO {_TEMP_TABLE} ({lista}) SELECT {lista} FROM messages")
+    depois = int(conn.execute(f"SELECT COUNT(*) AS n FROM {_TEMP_TABLE}").fetchone()["n"])
+    if depois != antes:
+        conn.execute(f"DROP TABLE IF EXISTS {_TEMP_TABLE}")
+        raise StorageError(
+            f"migracao parou sem tocar na fila: {antes} linha(s) antes e {depois} depois"
+        )
+    conn.execute("DROP TABLE messages")
+    conn.execute(f"ALTER TABLE {_TEMP_TABLE} RENAME TO messages")
+    conn.executescript(_MESSAGES_INDEXES)
+    relatorio["reconstruiu"] = True
+    relatorio["linhas"] = depois
+    relatorio["motivo"] = "trava de origem removida da tabela messages"
+    return relatorio
+
+
 class MessageStore:
     """Fila persistida em SQLite, com leitura e escrita sempre amarradas a uma origem."""
 
@@ -157,11 +259,17 @@ class MessageStore:
         except sqlite3.Error as exc:
             raise StorageError("nao foi possivel abrir a fila do Gaspar") from exc
         self._conn.row_factory = sqlite3.Row
-        with self._lock, self._conn:
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.executescript(_SCHEMA)
-            self._conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        try:
+            with self._lock, self._conn:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                self._conn.execute("PRAGMA foreign_keys=ON")
+                self.migracao = migrar(self._conn)
+                self._conn.executescript(_SCHEMA)
+                self._conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        except Exception:
+            # fila que nao abriu nao pode deixar o arquivo travado na maquina da loja
+            self._conn.close()
+            raise
 
     # ------------------------------------------------------------------ util
 
@@ -456,9 +564,37 @@ class MessageStore:
             ).fetchone()
         return int(row["n"])
 
+    def origens_na_fila(self) -> tuple[str, ...]:
+        """As origens que tem linha na fila hoje, em ordem de nome.
+
+        E o que o banco diz, nao a lista do codigo: um produto novo que chegou por
+        arquivo aparece aqui sem ninguem precisar conhecer o nome dele.
+        """
+        with self._lock:
+            rows = self._conn.execute("SELECT DISTINCT origem FROM messages").fetchall()
+        return tuple(sorted({str(row["origem"]) for row in rows if row["origem"]}))
+
+    def origens_pendentes(self) -> tuple[str, ...]:
+        """Origens com pedido esperando a ronda. E a lista que o despacho percorre."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT origem FROM messages WHERE status IN (?, ?) ORDER BY origem",
+                (STATUS_FILA, STATUS_ENVIANDO),
+            ).fetchall()
+        return tuple(str(row["origem"]) for row in rows if row["origem"])
+
+    def origem_da_mensagem(self, message_id: str) -> str:
+        """A origem de um pedido pelo id. O id e unico na fila, entao uma leitura basta."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT origem FROM messages WHERE id = ?", (str(message_id or "").strip(),)
+            ).fetchone()
+        return str(row["origem"]) if row is not None else ""
+
     def stats(self) -> dict:
+        origens = sorted(set(ORIGENS_CONHECIDAS) | set(self.origens_na_fila()))
         return {
-            "por_origem": {origem: self.counts(origem) for origem in ORIGENS},
+            "por_origem": {origem: self.counts(origem) for origem in origens},
             "respostas_por_identificar": self.unowned_inbound_count(),
         }
 
