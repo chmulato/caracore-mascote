@@ -17,6 +17,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+
 /**
  * Painel administrativo CaraCore PDV - Envio SMS.
  * Ativa ou pausa o envio de SMS; exibe status da licença Premium e verifica conexão USB.
@@ -35,6 +37,18 @@ public class ConfigActivity extends Activity {
     private TextView textStatusLicenca;
     private TextView textStatusBackupCard;
     private TextView textDataHoraBackupCard;
+
+    private MemoriaDoCanal memoriaCanal;
+    private ClienteDeCanal canal;
+    private Switch switchCanal;
+    private TextView textCanalEstado;
+    private View cardCanalNovidade;
+    private TextView textCanalNovidade;
+    private Button btnCanalDepois;
+    /** O ultimo resultado conferido, para o botao "Baixar" nao ir atras de outra conta. */
+    private ClienteDeCanal.Verificacao ultimoCanalVisto;
+    private boolean consultaEmAndamento;
+    private boolean descidaEmAndamento;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -124,6 +138,7 @@ public class ConfigActivity extends Activity {
                 btnTeste.setOnClickListener(v -> abrirPedidoDeTeste());
             }
             atualizarStatusConfirmacao();
+            configurarCanal();
             Button btnBateria = findViewById(R.id.btnBateria);
             if (btnBateria != null) {
                 btnBateria.setOnClickListener(v -> pedirBateriaLivre());
@@ -171,6 +186,10 @@ public class ConfigActivity extends Activity {
             startService(new Intent(this, GatewayListenerService.class));
         }
         atualizarStatusCifra();
+        mostrarCanalDaGuarda();
+        if (memoriaCanal != null && memoriaCanal.estaLigado()) {
+            consultarCanal(false);
+        }
     }
 
     @Override
@@ -431,5 +450,254 @@ public class ConfigActivity extends Activity {
         Intent intent = new Intent(this, ConfirmationActivity.class);
         intent.putExtra(ConfirmationActivity.EXTRA_ID, id);
         startActivity(intent);
+    }
+
+    // ------------------------------------------------------- canal de atualizacao
+
+    /**
+     * Monta o cliente do canal e prende a tela na memoria. Nada aqui abre conexao:
+     * a checagem nasce desligada e so pergunta quando a pessoa liga o botao.
+     */
+    private void configurarCanal() {
+        switchCanal = findViewById(R.id.switchCanalAvisa);
+        textCanalEstado = findViewById(R.id.textCanalEstado);
+        cardCanalNovidade = findViewById(R.id.cardCanalNovidade);
+        textCanalNovidade = findViewById(R.id.textCanalNovidade);
+        memoriaCanal = new MemoriaDoCanal(new PreferenciasDoCanal(this));
+        canal = new ClienteDeCanal(new TransporteDoCanal.Http(ManifestoDoCanal.LIMITE_BYTES),
+                memoriaCanal, new B64DoAparelho(), BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME);
+
+        if (switchCanal != null) {
+            switchCanal.setChecked(memoriaCanal.estaLigado());
+            switchCanal.setOnCheckedChangeListener((botao, marcado) -> escolherChecagem(marcado));
+        }
+        Button btnVerificar = findViewById(R.id.btnCanalVerificar);
+        if (btnVerificar != null) {
+            btnVerificar.setOnClickListener(v -> consultarCanal(true));
+        }
+        Button btnBaixar = findViewById(R.id.btnCanalBaixar);
+        if (btnBaixar != null) {
+            btnBaixar.setOnClickListener(v -> baixarPacoteDoCanal());
+        }
+        Button btnDepois = findViewById(R.id.btnCanalDepois);
+        btnCanalDepois = btnDepois;
+        if (btnDepois != null) {
+            btnDepois.setOnClickListener(v -> deixarParaDepois());
+        }
+        mostrarCanalDaGuarda();
+    }
+
+    /** A escolha da pessoa fica gravada antes de qualquer conversa com a loja. */
+    private void escolherChecagem(boolean ligado) {
+        memoriaCanal.ligar(ligado);
+        ultimoCanalVisto = null;
+        PdvSmsLogger.i("Config.canal", "Checagem de atualizacao " + (ligado ? "ligada" : "desligada") + ".");
+        if (!ligado) {
+            if (textCanalEstado != null) {
+                textCanalEstado.setText(R.string.config_canal_off);
+            }
+            esconderNovidade();
+            return;
+        }
+        consultarCanal(true);
+    }
+
+    /**
+     * Manda o celular conferir a loja em linha propria. A tela nao espera: enquanto
+     * a resposta nao vem, o que aparece e o que ja esta conferido na memoria.
+     */
+    private void consultarCanal(boolean forcando) {
+        if (canal == null || consultaEmAndamento) {
+            return;
+        }
+        consultaEmAndamento = true;
+        if (textCanalEstado != null) {
+            textCanalEstado.setText(R.string.config_canal_consultando);
+        }
+        canal.consultarAssincrono(forcando, verificacao -> {
+            runOnUiThread(() -> {
+                consultaEmAndamento = false;
+                if (isFinishing()) {
+                    return;
+                }
+                ultimoCanalVisto = verificacao;
+                mostrarVerificacao(verificacao);
+            });
+        });
+    }
+
+    /** A tela reabre com o que a memoria ja conferiu, sem esperar a loja responder. */
+    private void mostrarCanalDaGuarda() {
+        if (textCanalEstado == null || memoriaCanal == null || canal == null) {
+            return;
+        }
+        if (!memoriaCanal.estaLigado()) {
+            textCanalEstado.setText(R.string.config_canal_off);
+            esconderNovidade();
+            return;
+        }
+        ClienteDeCanal.Verificacao guardado = canal.daGuarda();
+        ultimoCanalVisto = guardado;
+        mostrarVerificacao(guardado);
+    }
+
+    private void mostrarVerificacao(ClienteDeCanal.Verificacao verificacao) {
+        if (textCanalEstado == null) {
+            return;
+        }
+        if (verificacao.estado == ClienteDeCanal.Estado.DESLIGADO) {
+            textCanalEstado.setText(R.string.config_canal_off);
+            esconderNovidade();
+            return;
+        }
+        if (verificacao.estado == ClienteDeCanal.Estado.CEDO_DEMAIS) {
+            // A memoria acabou de falar: a linha conta a cadencia e o aviso que esta
+            // na tela fica como esta, porque ele ja passou pela escolha do "Depois".
+            textCanalEstado.setText(getString(R.string.config_canal_cedo, ClienteDeCanal.descreveIntervalo()));
+            return;
+        }
+        if (verificacao.estado == ClienteDeCanal.Estado.SEM_PACOTE) {
+            textCanalEstado.setText(R.string.config_canal_sem_pacote);
+        } else if (verificacao.estado == ClienteDeCanal.Estado.RECUSADO) {
+            textCanalEstado.setText(R.string.config_canal_recusado);
+        } else if (verificacao.estado == ClienteDeCanal.Estado.ABAIXO_DO_PISO) {
+            textCanalEstado.setText(R.string.config_canal_abaixo_do_piso);
+        } else if (verificacao.estado == ClienteDeCanal.Estado.PACOTE_NOVO) {
+            textCanalEstado.setText(R.string.config_canal_nova_disponivel);
+        } else {
+            textCanalEstado.setText(R.string.config_canal_sem_novidade);
+        }
+        if (verificacao.mostraAviso()) {
+            mostrarNovidade(verificacao.anuncio, verificacao.exigeAtualizacao());
+        } else {
+            esconderNovidade();
+        }
+    }
+
+    /**
+     * Mostra o cartao da novidade. Com {@code exige} nao se oferece o "Depois": quem esta
+     * abaixo do piso do canal ou com aviso obrigatorio nao tem para onde escolher ficar.
+     */
+    private void mostrarNovidade(ManifestoDoCanal.Anuncio anuncio, boolean exige) {
+        if (cardCanalNovidade == null || textCanalNovidade == null
+                || anuncio == null || anuncio.pacote == null) {
+            return;
+        }
+        String notas = anuncio.notas == null ? "" : anuncio.notas.trim();
+        if (exige) {
+            notas = getString(R.string.config_canal_obrigatoria) + notas;
+        }
+        if (btnCanalDepois != null) {
+            btnCanalDepois.setVisibility(exige ? View.GONE : View.VISIBLE);
+        }
+        textCanalNovidade.setText(getString(R.string.config_canal_novidade, anuncio.pacote.nome, notas));
+        cardCanalNovidade.setVisibility(View.VISIBLE);
+    }
+
+    private void esconderNovidade() {
+        if (cardCanalNovidade != null) {
+            cardCanalNovidade.setVisibility(View.GONE);
+        }
+    }
+
+    /** "Depois" anota a versao recusada: ela so volta a aparecer quando houver outra. */
+    private void deixarParaDepois() {
+        ClienteDeCanal.Verificacao visto = ultimoCanalVisto;
+        if (visto != null && visto.anuncio != null && visto.anuncio.pacote != null) {
+            memoriaCanal.pularVersao(visto.anuncio.pacote.nome);
+        }
+        esconderNovidade();
+        if (textCanalEstado != null) {
+            textCanalEstado.setText(R.string.config_canal_sem_novidade);
+        }
+        PdvSmsLogger.i("Config.canal", "A pessoa pediu para ver a novidade depois.");
+    }
+
+    /**
+     * Desce o APK do canal no cache do app. A instalacao so e oferecida depois que o
+     * SHA-256 do arquivo fecha com o do manifesto assinado, e nada aqui instala: o
+     * que abre e a tela do proprio Android.
+     */
+    private void baixarPacoteDoCanal() {
+        final ClienteDeCanal.Verificacao visto = ultimoCanalVisto;
+        if (visto == null || visto.anuncio == null || visto.anuncio.pacote == null) {
+            Toast.makeText(this, R.string.config_canal_sem_loja, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (descidaEmAndamento) {
+            return;
+        }
+        descidaEmAndamento = true;
+        final ManifestoDoCanal.Pacote pacote = visto.anuncio.pacote;
+        if (textCanalEstado != null) {
+            textCanalEstado.setText(getString(R.string.config_canal_baixando, pacote.nome));
+        }
+        Thread linha = new Thread(() -> {
+            File apk = null;
+            String motivo = null;
+            try {
+                apk = DescarregaApk.baixar(pacote, InstaladorDoApk.diretorioDoApk(ConfigActivity.this),
+                        new DescarregaApk.Http());
+                apk = InstaladorDoApk.paraInstalar(ConfigActivity.this, apk, pacote.sha256);
+            } catch (DescarregaApk.Falha naoDesceu) {
+                motivo = falaDe(naoDesceu);
+            } catch (InstaladorDoApk.Falha naoConfere) {
+                motivo = falaDe(naoConfere);
+            } catch (RuntimeException caiu) {
+                ErrorReporter.log("Config.canal.baixar", caiu);
+                motivo = falaDe(caiu);
+            }
+            final File pronto = apk;
+            final String erro = motivo;
+            runOnUiThread(() -> aoTerminarDescida(pronto, erro));
+        }, "gaspar-canal-baixar");
+        linha.setDaemon(true);
+        linha.start();
+    }
+
+    private void aoTerminarDescida(File apk, String erro) {
+        descidaEmAndamento = false;
+        if (isFinishing()) {
+            return;
+        }
+        if (apk == null) {
+            mostrarCanalDaGuarda();
+            boolean hashDivergente = erro != null && erro.contains("SHA-256");
+            Toast.makeText(this, hashDivergente ? R.string.config_canal_hash_divergente
+                    : R.string.config_canal_sem_loja, Toast.LENGTH_LONG).show();
+            PdvSmsLogger.i("Config.canal", "Descida do pacote nao aconteceu: " + (erro == null ? "arquivo ausente" : erro));
+            return;
+        }
+        abrirInstalacao(apk);
+    }
+
+    private void abrirInstalacao(File apk) {
+        if (!InstaladorDoApk.podePedirInstalacao(this)) {
+            Toast.makeText(this, R.string.config_canal_precisa_liberar, Toast.LENGTH_LONG).show();
+            PdvSmsLogger.i("Config.canal", "O celular ainda nao deixa instalar deste app.");
+            if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                    startActivity(InstaladorDoApk.telaParaLiberalInstalacao(this));
+                } catch (Exception semTela) {
+                    ErrorReporter.log("Config.canal.ajustes", semTela);
+                }
+            }
+            return;
+        }
+        try {
+            startActivity(InstaladorDoApk.intentDeInstalacao(this, apk));
+            if (textCanalEstado != null) {
+                textCanalEstado.setText(R.string.config_canal_baixado);
+            }
+            PdvSmsLogger.i("Config.canal", "Pacote conferido entregue ao Android para instalar.");
+        } catch (Exception androidNaoAbre) {
+            ErrorReporter.log("Config.canal.instalar", androidNaoAbre);
+            Toast.makeText(this, R.string.config_canal_sem_loja, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static String falaDe(Exception erro) {
+        String texto = erro.getMessage();
+        return texto == null || texto.isEmpty() ? erro.getClass().getSimpleName() : texto;
     }
 }

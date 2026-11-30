@@ -169,6 +169,29 @@
     <string name="config_email_sem_dados">Ligado, mas ainda faltam o endereço e a senha do e-mail.</string>
     <string name="config_email_btn">Abrir painel do e-mail</string>
 
+    <!-- Atualização do app pelo canal oficial, na tela principal -->
+    <string name="config_secao_canal">Atualização do app</string>
+    <string name="config_canal_switch">Avisar quando houver versão nova</string>
+    <string name="config_canal_ajuda">O celular pergunta à loja, de vez em quando, se saiu versão mais nova deste app. A pergunta leva só o número da versão: nenhum dado da loja, nenhum número de telefone. Nada é baixado nem instalado sozinho — quem decide é você, e o trabalho do celular continua enquanto a loja não responde.</string>
+    <string name="config_canal_off">Desligado — o celular não pergunta se existe versão nova.</string>
+    <string name="config_canal_consultando">Ligado — conferindo com a loja…</string>
+    <string name="config_canal_sem_novidade">Ligado — o celular já está na versão mais nova.</string>
+    <string name="config_canal_nova_disponivel">Ligado — a loja tem uma versão mais nova que este celular.</string>
+    <string name="config_canal_abaixo_do_piso">Ligado — esta versão ficou antiga demais para a loja e precisa ser atualizada. Enquanto você não instalar, o trabalho do celular continua normal.</string>
+    <string name="config_canal_sem_pacote">Ligado — a loja ainda não anunciou pacote para o celular.</string>
+    <string name="config_canal_cedo">Ligado — acabado de consultar. A loja é conferida de novo em %1$s.</string>
+    <string name="config_canal_recusado">Ligado — a loja não respondeu agora ou a conferência não fechou. Nada muda no trabalho do celular.</string>
+    <string name="config_canal_novidade">Saiu a versão %1$s. %2$s</string>
+    <string name="config_canal_obrigatoria">Sem ela, o computador pode parar de falar com este celular. </string>
+    <string name="config_canal_btn_verificar">Verificar agora</string>
+    <string name="config_canal_baixar">Baixar agora</string>
+    <string name="config_canal_depois">Depois</string>
+    <string name="config_canal_baixando">Baixando a versão %1$s…</string>
+    <string name="config_canal_baixado">Arquivo baixado e conferido. Abrindo a tela de instalação do Android.</string>
+    <string name="config_canal_hash_divergente">O arquivo baixado não confere com o anúncio da loja. Ele foi apagado e nada foi instalado.</string>
+    <string name="config_canal_sem_loja">A loja não conseguiu enviar o arquivo. Nada foi baixado; o trabalho do celular segue igual.</string>
+    <string name="config_canal_precisa_liberar">Para instalar, é preciso liberar na tela do Android a permissão de apps deste app instalarem atualizações.</string>
+
     <!-- Painel do e-mail -->
     <string name="email_titulo">Pedidos por e-mail</string>
     <string name="email_explica">Use quando o computador e este celular não estiverem na mesma rede. O computador escreve o pedido na caixa de e-mail da loja e o celular lê de lá. O pedido chega embaralhado: só este celular consegue abrir os que forem dele, e nada é lido fora da caixa que você indicar.</string>
