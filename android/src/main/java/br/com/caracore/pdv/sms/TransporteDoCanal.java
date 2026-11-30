@@ -46,25 +46,45 @@ public interface TransporteDoCanal {
 
         @Override
         public Resposta obter(String url) throws IOException {
-            if (!ManifestoDoCanal.enderecoPermitido(url)) {
-                throw new IOException("endereco fora do HTTPS");
+            String endereco = url;
+            for (int tentativa = 0; tentativa <= PortaoDeHost.SALTOS_MAXIMOS; tentativa++) {
+                if (!PortaoDeHost.doCanal(endereco)) {
+                    throw new IOException(tentativa == 0
+                            ? "endereco fora dos hosts do canal"
+                            : "o canal desviou para fora dos hosts da casa");
+                }
+                HttpURLConnection conexao = abre(endereco);
+                try {
+                    int status = conexao.getResponseCode();
+                    if (status >= 300 && status < 400) {
+                        String para = PortaoDeHost.resolve(endereco, conexao.getHeaderField("Location"));
+                        if (para == null) {
+                            throw new IOException("o canal redireciona sem dizer para onde");
+                        }
+                        endereco = para;
+                        continue;
+                    }
+                    if (status != HttpURLConnection.HTTP_OK) {
+                        throw new IOException("canal respondeu HTTP " + status);
+                    }
+                    return new Resposta(status, ler(conexao.getInputStream()));
+                } finally {
+                    conexao.disconnect();
+                }
             }
-            HttpURLConnection conexao = (HttpURLConnection) new URL(url).openConnection();
+            throw new IOException("o canal redireciona demais");
+        }
+
+        /** A conexao nua, sem seguir desvio sozinho: quem salta e confere o destino e a casa. */
+        private HttpURLConnection abre(String endereco) throws IOException {
+            HttpURLConnection conexao = (HttpURLConnection) new URL(endereco).openConnection();
             conexao.setConnectTimeout(ESPERA_CONEXAO_MS);
             conexao.setReadTimeout(ESPERA_LEITURA_MS);
-            conexao.setInstanceFollowRedirects(true);
+            conexao.setInstanceFollowRedirects(false);
             conexao.setRequestProperty("User-Agent", AGENTE);
             conexao.setRequestProperty("Accept", "application/json");
             conexao.setRequestProperty("Cache-Control", "no-cache");
-            try {
-                int status = conexao.getResponseCode();
-                if (status != HttpURLConnection.HTTP_OK) {
-                    throw new IOException("canal respondeu HTTP " + status);
-                }
-                return new Resposta(status, ler(conexao.getInputStream()));
-            } finally {
-                conexao.disconnect();
-            }
+            return conexao;
         }
 
         private byte[] ler(InputStream entrada) throws IOException {

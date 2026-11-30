@@ -62,6 +62,7 @@ public class GatewayListenerService extends Service {
         }
 
         try {
+            // o que nao abrir fica dito na tela: ensureKeyPair grava o aviso do estado que achou
             E2ECrypto.ensureKeyPair(this);
         } catch (Exception e) {
             PdvSmsLogger.i("GatewayListener", "chave de ponta a ponta: " + e.getMessage());
@@ -201,12 +202,28 @@ public class GatewayListenerService extends Service {
             }
             String jobId = id.trim();
             ack.put("id", jobId);
-            try {
-                ack.put("key", E2ECrypto.ensureKeyPair(this));
-            } catch (Exception ignored) {
-                // sem chave o PDV trabalha no modo antigo
-            }
             SmsPreferences prefs = new SmsPreferences(this);
+            // anunciar uma chave que este celular nao abre e o que deixa o pedido descer
+            // em claro sem ninguem ver: so se oferece a ponta a ponta que funciona de fato
+            CarimboDeFormato.Estado cifra = E2ECrypto.estado(this);
+            if (cifra == CarimboDeFormato.Estado.NENHUM) {
+                try {
+                    ack.put("key", E2ECrypto.ensureKeyPair(this));
+                    cifra = E2ECrypto.estado(this);
+                } catch (Exception naoTemChave) {
+                    PdvSmsLogger.i("GatewayListener", "chave de ponta a ponta: " + naoTemChave.getMessage());
+                }
+            }
+            if (cifra == CarimboDeFormato.Estado.ABRE) {
+                if (!ack.has("key")) {
+                    ack.put("key", E2ECrypto.getPublicKeyBase64(this));
+                }
+                prefs.setE2eAviso(null);
+            } else {
+                prefs.setE2eAviso(cifra.name());
+                ack.put("aviso", avisoDe(cifra));
+                PdvSmsLogger.i("GatewayListener", "ponta a ponta indisponivel: " + cifra);
+            }
             if (base != null && !base.isEmpty()) {
                 prefs.setPdvBaseUrl(base);
             }
@@ -223,9 +240,21 @@ public class GatewayListenerService extends Service {
                     JSONObject inner = new JSONObject(new String(plain, StandardCharsets.UTF_8));
                     number = inner.optString("number", null);
                     message = inner.optString("message", null);
-                } catch (Exception e) {
+                    // uma fala que abriu e a prova viva de que o pareamento voltou
+                    prefs.setE2eAviso(null);
+                } catch (IllegalArgumentException torto) {
+                    // o pedido veio malformado: nao ha nada a refazer no celular
                     ack.put("error", "envelope invalido");
-                    PdvSmsLogger.i("GatewayListener", "envelope: " + e.getMessage());
+                    PdvSmsLogger.i("GatewayListener", "envelope: " + torto.getMessage());
+                    return ack;
+                } catch (Exception naoAbre) {
+                    // o pedido foi cifrado com uma chave que este aparelho nao tem mais: ele nao
+                    // se reescreve sozinho, e o lojista precisa ver que a fala parou de ir
+                    CarimboDeFormato.Estado estado = E2ECrypto.estado(this);
+                    prefs.setE2eAviso(estado.name());
+                    ack.put("error", "o pedido nao abriu com a chave deste celular");
+                    ack.put("aviso", avisoDe(estado));
+                    PdvSmsLogger.i("GatewayListener", "envelope: " + naoAbre.getMessage());
                     return ack;
                 }
             }
@@ -296,6 +325,17 @@ public class GatewayListenerService extends Service {
             PdvSmsLogger.i("GatewayListener", "dispatchConfirmacao: " + e.getMessage());
         }
         return ack;
+    }
+
+    /** A frase que volta ao computador quando este celular nao consegue cifrar de ponta a ponta. */
+    private static String avisoDe(CarimboDeFormato.Estado estado) {
+        if (estado == CarimboDeFormato.Estado.FORMATO_MAIS_NOVO) {
+            return "a protecao deste celular foi gravada por um app mais novo: atualize o aplicativo";
+        }
+        if (estado == CarimboDeFormato.Estado.NENHUM) {
+            return "este celular ainda nao tem chave de ponta a ponta";
+        }
+        return "a chave deste celular mudou: refaca o pareamento para voltar a cifrar de ponta a ponta";
     }
 
     private static String texto(JSONObject objeto, String campo) {

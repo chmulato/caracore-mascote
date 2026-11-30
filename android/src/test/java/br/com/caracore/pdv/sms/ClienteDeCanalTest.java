@@ -22,19 +22,28 @@ public class ClienteDeCanalTest {
 
     private static final CanalDeTeste.Par PAR = new CanalDeTeste.Par();
     private static final int CODIGO_LOCAL = 9;
+    private static final String NOME_LOCAL = "1.9";
     private static final long AGORA = 1764331200L;
 
     private static ClienteDeCanal cliente(TransporteDoCanal transporte, MemoriaDoCanal memoria) {
-        return new ClienteDeCanal(transporte, memoria, CanalDeTeste.BASE64, CODIGO_LOCAL, PAR.chavePublica);
+        return new ClienteDeCanal(transporte, memoria, CanalDeTeste.BASE64, CODIGO_LOCAL, NOME_LOCAL,
+                PAR.chavePublica);
     }
 
     /** O cliente como a tela monta: sem chave dita, vale o pin da casa. */
     private static ClienteDeCanal clienteComAPinDaCasa(TransporteDoCanal transporte, MemoriaDoCanal memoria) {
-        return new ClienteDeCanal(transporte, memoria, CanalDeTeste.BASE64, CODIGO_LOCAL);
+        return new ClienteDeCanal(transporte, memoria, CanalDeTeste.BASE64, CODIGO_LOCAL, NOME_LOCAL);
     }
 
     private static String anuncioNovo(int codigoDoPacote, String nome) {
         return PAR.envelope(CanalDeTeste.comApk(nome, CanalDeTeste.apkBom(codigoDoPacote, nome)));
+    }
+
+    /** O mesmo anuncio com piso: quem esta abaixo nao pode escolher ficar. */
+    private static String anuncioComPiso(int codigoDoPacote, String nome, String piso) throws Exception {
+        org.json.JSONObject payload = CanalDeTeste.comApk(nome, CanalDeTeste.apkBom(codigoDoPacote, nome));
+        payload.put("min_supported", piso);
+        return PAR.envelope(payload);
     }
 
     private static MemoriaDoCanal memoriaLigada() {
@@ -140,7 +149,61 @@ public class ClienteDeCanalTest {
         transporte.responder(ClienteDeCanal.URL_PRINCIPAL, PAR.envelope(payload));
         MemoriaDoCanal memoria = memoriaLigada();
         memoria.pularVersao("2.1");
-        assertEquals(ClienteDeCanal.Estado.PACOTE_NOVO, cliente(transporte, memoria).consultar(true, AGORA).estado);
+        ClienteDeCanal.Verificacao v = cliente(transporte, memoria).consultar(true, AGORA);
+        assertEquals(ClienteDeCanal.Estado.PACOTE_NOVO, v.estado);
+        assertTrue("aviso obrigatorio nao pode oferecer o Depois", v.exigeAtualizacao());
+    }
+
+    // ------------------------------------------------------------- piso de versao
+
+    /** Abaixo do piso publicado, o estado muda e o "Depois" perde a vez. */
+    @Test
+    public void versaoAbaixoDoPisoExigeAtualizacao() throws Exception {
+        CanalDeTeste.Transporte transporte = new CanalDeTeste.Transporte();
+        transporte.responder(ClienteDeCanal.URL_PRINCIPAL, anuncioComPiso(10, "2.1", "2.0"));
+        MemoriaDoCanal memoria = memoriaLigada();
+        ClienteDeCanal.Verificacao v = cliente(transporte, memoria).consultar(true, AGORA);
+        assertEquals(ClienteDeCanal.Estado.ABAIXO_DO_PISO, v.estado);
+        assertTrue(v.mostraAviso());
+        assertTrue(v.exigeAtualizacao());
+        memoria.pularVersao("2.1");
+        assertEquals("o Depois nao cobre quem esta abaixo do piso", ClienteDeCanal.Estado.ABAIXO_DO_PISO,
+                cliente(transporte, memoria).consultar(true, AGORA + 3600L).estado);
+    }
+
+    /** No piso, ou acima dele, a vida segue normal e o Depois continua valendo. */
+    @Test
+    public void quemEstaNoPisoRecebeOAvisoComum() throws Exception {
+        CanalDeTeste.Transporte transporte = new CanalDeTeste.Transporte();
+        transporte.responder(ClienteDeCanal.URL_PRINCIPAL, anuncioComPiso(10, "2.1", "1.9"));
+        ClienteDeCanal.Verificacao v = cliente(transporte, memoriaLigada()).consultar(true, AGORA);
+        assertEquals(ClienteDeCanal.Estado.PACOTE_NOVO, v.estado);
+        assertFalse("fora do piso e sem mandatory, a pessoa pode pedir Depois", v.exigeAtualizacao());
+    }
+
+    /** O piso que o canal nao publicou, ou que nao e numero, nao inventa trava. */
+    @Test
+    public void pisoAusenteOuSemNumeroDeixaOManifestoNormal() throws Exception {
+        CanalDeTeste.Transporte semPiso = new CanalDeTeste.Transporte();
+        semPiso.responder(ClienteDeCanal.URL_PRINCIPAL, anuncioComPiso(10, "2.1", ""));
+        assertEquals(ClienteDeCanal.Estado.PACOTE_NOVO,
+                cliente(semPiso, memoriaLigada()).consultar(true, AGORA).estado);
+        CanalDeTeste.Transporte pisoSemNumero = new CanalDeTeste.Transporte();
+        pisoSemNumero.responder(ClienteDeCanal.URL_PRINCIPAL, anuncioComPiso(10, "2.1", "beta"));
+        assertEquals(ClienteDeCanal.Estado.PACOTE_NOVO,
+                cliente(pisoSemNumero, memoriaLigada()).consultar(true, AGORA).estado);
+    }
+
+    /** Quem ja esta na versao do canal nao vira refem do piso: nao ha o que baixar. */
+    @Test
+    public void abaixoDoPisoSemPacoteMaisNovoNaoAvisa() throws Exception {
+        CanalDeTeste.Transporte transporte = new CanalDeTeste.Transporte();
+        org.json.JSONObject payload = CanalDeTeste.comApk("1.9", CanalDeTeste.apkBom(9, "1.9"));
+        payload.put("min_supported", "2.0");
+        transporte.responder(ClienteDeCanal.URL_PRINCIPAL, PAR.envelope(payload));
+        ClienteDeCanal.Verificacao v = cliente(transporte, memoriaLigada()).consultar(true, AGORA);
+        assertEquals(ClienteDeCanal.Estado.SEM_NOVIDADE, v.estado);
+        assertFalse(v.mostraAviso());
     }
 
     // ------------------------------------------------------------- cadencia

@@ -88,8 +88,8 @@ public final class DescarregaApk {
         if (pacote == null) {
             throw new Falha("nenhum pacote anunciado");
         }
-        if (!ManifestoDoCanal.enderecoPermitido(pacote.url)) {
-            throw new Falha("o endereco do pacote nao e HTTPS");
+        if (!PortaoDeHost.doPacote(pacote.url)) {
+            throw new Falha("o endereco do pacote nao esta nos hosts da casa");
         }
         if (!nomeConferido(pacote.url, pacote.nome)) {
             throw new Falha("o nome do pacote no endereco nao e o do build");
@@ -221,21 +221,40 @@ public final class DescarregaApk {
     public static final class Http implements AbreFluxo {
         @Override
         public InputStream abrir(String url) throws IOException {
-            HttpURLConnection conexao = (HttpURLConnection) new URL(url).openConnection();
-            conexao.setConnectTimeout(ESPERA_CONEXAO_MS);
-            conexao.setReadTimeout(ESPERA_LEITURA_MS);
-            conexao.setRequestProperty("User-Agent", "GasparCelular");
-            int status = conexao.getResponseCode();
-            if (status != HttpURLConnection.HTTP_OK) {
-                conexao.disconnect();
-                throw new IOException("a loja respondeu HTTP " + status);
+            String endereco = url;
+            for (int tentativa = 0; tentativa <= PortaoDeHost.SALTOS_MAXIMOS; tentativa++) {
+                if (!PortaoDeHost.doPacote(endereco)) {
+                    throw new IOException(tentativa == 0
+                            ? "a loja esta fora dos hosts da casa"
+                            : "a loja desviou para fora dos hosts da casa");
+                }
+                HttpURLConnection conexao = (HttpURLConnection) new URL(endereco).openConnection();
+                conexao.setConnectTimeout(ESPERA_CONEXAO_MS);
+                conexao.setReadTimeout(ESPERA_LEITURA_MS);
+                conexao.setInstanceFollowRedirects(false);
+                conexao.setRequestProperty("User-Agent", "GasparCelular");
+                int status = conexao.getResponseCode();
+                if (status >= 300 && status < 400) {
+                    String para = PortaoDeHost.resolve(endereco, conexao.getHeaderField("Location"));
+                    conexao.disconnect();
+                    if (para == null) {
+                        throw new IOException("a loja redireciona sem dizer para onde");
+                    }
+                    endereco = para;
+                    continue;
+                }
+                if (status != HttpURLConnection.HTTP_OK) {
+                    conexao.disconnect();
+                    throw new IOException("a loja respondeu HTTP " + status);
+                }
+                long anunciado = conexao.getContentLengthLong();
+                if (anunciado > LIMITE_BYTES) {
+                    conexao.disconnect();
+                    throw new IOException("a loja anuncia um pacote maior que o teto do celular");
+                }
+                return conexao.getInputStream();
             }
-            long anunciado = conexao.getContentLengthLong();
-            if (anunciado > LIMITE_BYTES) {
-                conexao.disconnect();
-                throw new IOException("a loja anuncia um pacote maior que o teto do celular");
-            }
-            return conexao.getInputStream();
+            throw new IOException("a loja redireciona demais");
         }
     }
 }

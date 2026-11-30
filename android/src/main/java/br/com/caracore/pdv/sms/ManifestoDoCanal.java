@@ -11,7 +11,9 @@ import java.util.Locale;
  *
  * A regra e a mesma do computador (gaspar/updates.py): nada do que esta fora do
  * payload assinado manda em nada. O envelope so empresta o carimbo da chave, que
- * serve para nomear a chave no log e nao tem forca de decisao.
+ * serve para nomear a chave no log e nao tem forca de decisao. Por isso o {@code
+ * key_id} e etiqueta: a conferencia usa sempre o pin desta classe, e trocar a chave do
+ * canal pede um aplicativo novo, nao um manifesto novo.
  *
  * O celular le o mesmo arquivo do mesmo endereco que o computador ja usa e procura o
  * pacote dele em {@code assets.android-apk}. Enquanto o manifesto nao trouxer esse
@@ -79,16 +81,20 @@ public final class ManifestoDoCanal {
     public static final class Anuncio {
         public final String versao;
         public final boolean obrigatoria;
+        /** O piso publicado (min_supported): vazio quando o canal nao impoe piso. */
+        public final String piso;
         public final String notas;
         public final String notesUrl;
         public final String publicadoEm;
+        /** Etiqueta da chave, lida de fora do payload: nomeia, nunca decide. */
         public final String chaveId;
         public final Pacote pacote;
 
-        Anuncio(String versao, boolean obrigatoria, String notas, String notesUrl,
+        Anuncio(String versao, boolean obrigatoria, String piso, String notas, String notesUrl,
                 String publicadoEm, String chaveId, Pacote pacote) {
             this.versao = versao;
             this.obrigatoria = obrigatoria;
+            this.piso = piso == null ? "" : piso;
             this.notas = notas;
             this.notesUrl = notesUrl;
             this.publicadoEm = publicadoEm;
@@ -134,7 +140,7 @@ public final class ManifestoDoCanal {
         }
         Pacote pacote = lerPacote(dado.optJSONObject("assets"));
         return new Anuncio(versao, dado.optBoolean("mandatory", false),
-                texto(dado, "releaseNotes"), texto(dado, "notes_url"),
+                texto(dado, "min_supported"), texto(dado, "releaseNotes"), texto(dado, "notes_url"),
                 texto(dado, "published_at"), texto(envelope, "key_id"), pacote);
     }
 
@@ -160,8 +166,8 @@ public final class ManifestoDoCanal {
             throw new Falha("pacote do celular sem version_name");
         }
         String url = texto(bruto, "url");
-        if (!enderecoPermitido(url)) {
-            throw new Falha("pacote do celular fora do HTTPS");
+        if (!PortaoDeHost.doPacote(url)) {
+            throw new Falha("pacote do celular fora dos hosts da casa");
         }
         String sha = texto(bruto, "sha256").toLowerCase(Locale.US);
         if (sha.length() != 64 || !hexadecimal(sha)) {
@@ -172,28 +178,6 @@ public final class ManifestoDoCanal {
             bytes = 0L;
         }
         return new Pacote(codigo, nome, url, sha, bytes);
-    }
-
-    /** HTTPS em qualquer lugar; HTTP so na propria maquina, que e onde roda a bancada. */
-    static boolean enderecoPermitido(String url) {
-        if (url == null) {
-            return false;
-        }
-        String texto = url.toLowerCase(Locale.US);
-        if (texto.startsWith("https://") && texto.length() > "https://".length()) {
-            return true;
-        }
-        if (!texto.startsWith("http://")) {
-            return false;
-        }
-        String resto = texto.substring("http://".length());
-        int corte = resto.indexOf('/');
-        String host = corte < 0 ? resto : resto.substring(0, corte);
-        int porta = host.indexOf(':');
-        if (porta >= 0) {
-            host = host.substring(0, porta);
-        }
-        return "127.0.0.1".equals(host) || "localhost".equals(host);
     }
 
     static byte[] decodificarHex(String hex) {

@@ -2,45 +2,7 @@
 
 Documento de acompanhamento do estado da aplicação e da evolução. Atualizado conforme mudanças relevantes.
 
-> **Medido em 28/11/2026 (onda do canal; versionado so na branch de trabalho
-> `feat/canal-atualizacao-apk`, sobre o tronco `2480bbd` — sem push, sem etiqueta, sem
-> release):** o
-> APK passa a **perguntar à loja se existe versão mais nova** e a baixar o pacote
-> dela, no mesmo `latest.json` assinado que o computador já lê. Oito classes novas
-> (`Ed25519Puro`, `ManifestoDoCanal`, `TransporteDoCanal`, `MemoriaDoCanal`,
-> `ClienteDeCanal`, `DescarregaApk`, `PreferenciasDoCanal`, `InstaladorDoApk`), um
-> cartão na tela principal e o `AndroidManifest.xml` com **10 permissões** (entra
-> `REQUEST_INSTALL_PACKAGES`, só para o botão "Baixar agora" abrir a tela de
-> instalação do Android) e um FileProvider que empresta **apenas** `cacheDir/canal`.
-> A checagem **nasce desligada** (o `sim` vem do toque) e, desligada, nenhuma conexão
-> é aberta. **Executado nesta onda:** o gate oficial do Android saiu verde — `gradlew
-> --no-daemon --rerun-tasks test lintDebug assembleDebug` **BUILD SUCCESSFUL em 1m 33s**:
-> `testDebugUnitTest` e `testReleaseUnitTest` com **156 testes, 0 falhas, 0 erros,
-> 0 pulados** cada variante (16 classes de resultado), lint com **0 erros** (57
-> avisos) e APK debug `build\outputs\apk\debug\pdv-sms-enviar-2.0.apk`,
-> 2.541.284 B (SHA-256 `cff9677c…7eb36ff`), **28.056 B maior** que o da bancada de
-> 28/11. O daemon do Gradle continua sem subir nesta máquina (arquivo de paginado),
-> por isso o `--no-daemon`; as duas sondas `javac` (66 arquivos de `src/main/java`
-> contra o `android.jar` do SDK 35, `EXITCODE=0`, 111 classes, e os **47 casos do
-> canal** em JUnit puro, `OK (47 tests)`) rodam junto como instrumento de bolso.
-> **Foi o gate oficial que achou o defeito que a sonda não via:** no `android.jar`
-> dos testes do Gradle, `org.json.JSONException` herda de `Exception` (verificado),
-> enquanto no frasco puro do cache herda de `RuntimeException` — materializar o
-> anúncio de teste estourava em 13 erros de compilação. Corrigido no ajudante
-> (`CanalDeTeste.poe`) e reexecutado. Do lado do computador, `python -m unittest
-> tests.test_channel tests.test_canal_apk` saiu **24 + 16 verdes** e a ferramenta
-> `tools/gaspar_channel.py` ganhou `sign --android-tag android-vX.Y`.
-> **Não exercitado:** a faixa na tela, o toque que abre a instalação, o download
-> real e o SHA-256 divergente num aparelho de verdade — é bancada #171. O APK desta
-> rodada é **debug**: o `latest.json` que está no ar hoje (medido: os dois endereços
-> respondem 200 com o anúncio `gaspar 1.7.4 stable`) **não anuncia pacote de
-> celular**, só `windows-setup` e `linux-deb`. E há uma limitação estrutural: **o
-> aviso só existe a partir deste APK**, então um celular na 1.7 nunca o vê; a
-> primeira 2.0 continua entrando por USB ou pela loja.
-
-> **Medido em 20/11/2026 (naquela data a obra estava só na árvore de trabalho; re-medido
-> em 28/11/2026: o código entrou no tronco pelo commit `763d010` do PR #12, em
-> 2026-11-21, e `763d010` é ancestral de `2480bbd`):** a versão em
+> **Medido em 20/11/2026 (árvore de trabalho, NADA commitado):** a versão em
 > desenvolvimento é a **2.0 (código 9)** e **não está publicada** — o que está no
 > ar continua sendo a 1.7 (código 8). Gate local verde: build, **109 testes
 > unitários** (12 classes, 0 falhas, 0 erros, 0 pulados) e lint sem erros.
@@ -168,23 +130,6 @@ trilha do pedido (`TrilhaDoPedido`), não na boa vontade de quem atende.
   (`ConfirmationResponder`), com reenvio automático quando o computador volta a
   responder. O switch "Receber pedidos de confirmação" liga/desliga o recurso; o
   botão **Pedido de teste** exercita a tela sem o computador.
-- **Atualização do app pelo canal oficial** (`ClienteDeCanal` + `ManifestoDoCanal` +
-  `MemoriaDoCanal` + `DescarregaApk` + `InstaladorDoApk`): o celular pergunta à loja,
-  de tempos em tempos, se saiu versão mais nova deste app. O pedido leva só
-  `app`, `channel` e o `version_code` instalado — nenhum dado da loja, nenhum número
-  de telefone. O endereço é o mesmo do computador
-  (`api.caracore.com.br/releases/gaspar/latest.json`, com `gaspar.caracore.com.br`
-  como reserva), o pacote é o `assets["android-apk"]` do **mesmo manifesto assinado**
-  e a assinatura Ed25519 é conferida em Java puro (`Ed25519Puro`) contra a chave
-  pinada, porque o `minSdk 24` é anterior à API `Signature("Ed25519")`. Cadência de
-  6 h com piso de 30 min mesmo para o botão, consulta em linha própria (a tela nunca
-  espera), cache do envelope cru re-conferido na leitura e **nenhum popup**: sem
-  resposta, assinatura que não fecha ou anúncio recusado, o aviso fica como estava e
-  o motivo vai para o log (`config_canal_recusado`). A checagem nasce **desligada** e
-  só liga por escolha na tela. **Baixar agora** desce para `cacheDir/canal`, cobra o
-  SHA-256 assinado e o `size` anunciado, apaga o arquivo se divergir e só então abre a
-  tela de instalação do Android; nada instala sozinho. **Depois** esconde o aviso e
-  não lembra daquela versão (exceto se ela for marcada como obrigatória).
 - Painel de controle (launcher): `ConfigActivity` com cabeçalho do mascote
   Gaspar e verde da marca, texto em linguagem simples, a linha de quem está
   pareado ("Este celular atende: PDV e HUB", sem nunca mostrar a chave), switch
@@ -217,10 +162,9 @@ trilha do pedido (`TrilhaDoPedido`), não na boa vontade de quem atende.
   `ConfirmationActivity` também não são exportadas.
 - Permissões: SEND_SMS (envio), INTERNET, CAMERA (QR), FOREGROUND_SERVICE,
   FOREGROUND_SERVICE_REMOTE_MESSAGING, POST_NOTIFICATIONS (pedida no Android 13+,
-  uma caixa por vez, depois da de SMS), RECEIVE_BOOT_COMPLETED, USE_BIOMETRIC,
-  USE_FINGERPRINT e REQUEST_INSTALL_PACKAGES (só para o botão "Baixar agora" poder
-  abrir a tela de instalação do Android — o app nunca instala sozinho). **Não** pede
-  isenção de bateria e **não** usa aviso de tela cheia.
+  uma caixa por vez, depois da de SMS), RECEIVE_BOOT_COMPLETED, USE_BIOMETRIC e
+  USE_FINGERPRINT. **Não** pede isenção de bateria e **não** usa aviso de tela
+  cheia.
 - Tratamento de exceções: `PdvSmsLogger` (tag PdvSms), `ErrorReporter`,
   `AppExceptionHandler`; exceções de domínio em `SmsSendException`,
   `SmsPermissionException`, `SmsDisabledException`, `SmsValidationException` e
@@ -259,23 +203,15 @@ trilha do pedido (`TrilhaDoPedido`), não na boa vontade de quem atende.
 - Componentes: `GatewayListenerService` (UDP 49999 + TCP 49998),
   `EmailPonteServico` (IMAP/SMTP em primeiro plano, 30 s com dobra até 300 s),
   `SmsStatusReceiver` (aceito/entregue), `BootReceiver`,
-  `BackupUpdateReceiver`, `LicencaContentProvider` (autoridade
-  `br.com.caracore.pdv.sms.licenca`) e o `FileProvider` do canal (autoridade
-  `br.com.caracore.pdv.sms.canal.fileprovider`, que empresta **só** a pasta
-  `cacheDir/canal` via `res/xml/file_paths.xml`).
+  `BackupUpdateReceiver`, `LicencaContentProvider`.
 - Criptografia: `GatewayCrypto` (canal AES-GCM com o segredo do pareamento),
   `PareamentoPorOrigem` (uma chave por programa, PDV e HUB, com o pareamento
   único antigo ainda aceito), `E2ECrypto` (envelope por pedido),
   `WifiCredentialStore` e `EmailKeystore` (AES-GCM com chave do Android Keystore
-  para a senha do Wi‑Fi e para a senha do aplicativo), `Ed25519Puro` +
-  `ManifestoDoCanal` (assinatura do manifesto verificada em Java puro contra a
-  chave pública pinada em `ClienteDeCanal`, porque o `minSdk 24` não tem
-  `Signature("Ed25519")`).
-- Permissões (10): SEND_SMS, INTERNET, CAMERA, FOREGROUND_SERVICE,
+  para a senha do Wi‑Fi e para a senha do aplicativo).
+- Permissões: SEND_SMS, INTERNET, CAMERA, FOREGROUND_SERVICE,
   FOREGROUND_SERVICE_REMOTE_MESSAGING, POST_NOTIFICATIONS,
-  RECEIVE_BOOT_COMPLETED, USE_BIOMETRIC, USE_FINGERPRINT e
-  REQUEST_INSTALL_PACKAGES (desde a onda do canal — abre a tela de instalação do
-  Android, nunca instala sozinha).
+  RECEIVE_BOOT_COMPLETED, USE_BIOMETRIC, USE_FINGERPRINT.
 
 ---
 
@@ -292,23 +228,6 @@ trilha do pedido (`TrilhaDoPedido`), não na boa vontade de quem atende.
 
 ## Limitações conhecidas
 
-- **O aviso não alcança quem ainda está na 1.7 (ovo-e-galinha):** a checagem do
-  canal nasce neste APK, então um celular na 1.7 nunca vê o aviso de que existe
-  uma 2.0. A primeira entrada na 2.0 continua sendo manual — USB, ou baixando o
-  pacote da release e instalando. Só a partir da 2.0 instalada o celular passa a
-  se atualizar sozinho pelo canal.
-- **Canal do celular nunca visto num aparelho:** a faixa, o toque que abre a
-  tela de instalação do Android, o download real e o SHA-256 divergente estão
-  escritos, passaram no gate oficial (156 testes, lint sem erros) e na sonda JUnit,
-  mas **nenhum deles foi exercitado num celular de verdade** — é bancada #171. E o
-  canal só responde depois de a ferramenta assinar com `--android-tag`: sem isso o
-  `latest.json` não anuncia pacote de celular, e o app trata a ausência como
-  "novidade nenhuma", não como erro.
-- **O APK desta rodada é debug:** o `assembleDebug` não assina com a chave oficial,
-  então o pacote que a sonda produziu (2.541.284 B, SHA-256 `cff9677c…7eb36ff`)
-  **não pode entrar no canal** — um APK assinado com chave de teste não instala por
-  cima do publicado e não serve de fonte para o `sha256` anunciado. O pacote que o
-  manifesto há de anunciar sai da esteira com a chave do dono (custódia em aberto).
 - **Medido em emulador, não em celular real**: a 1.7 foi exercitada em emulador
   Android 13 (licença digitada, permissões, aviso de backup com token,
   confirmação só ao toque e painel) e verificada por compilação, 27 testes
@@ -389,24 +308,8 @@ trilha do pedido (`TrilhaDoPedido`), não na boa vontade de quem atende.
   Firebase; só os testes ganharam `org.json`), nenhuma permissão nova. Gate
   local: build, **109 testes unitários** (12 classes, 0 falhas) e lint verdes;
   APK debug 2.948.982 B (SHA-256
-  `4fe511ad…59fc2c3`) exercitado em emulador Android 13. Naquela data nada era
-  versionado; **re-medido em 28/11/2026:** o código está no tronco desde `763d010`
-  (PR #12, 2026-11-21), e continuam sem existir etiqueta da 2.0 — `git tag -l` dá 12
-  nomes, nenhum com `2.0`, e a mais nova de celular é `android-v1.7` (código 8) —
-  nem release da 2.0: a etiqueta e a publicação esperam a bancada e a palavra do dono.
-- **Onda do canal de atualização (28/11/2026, sobre a 2.0 da nota acima, commit local na
-  branch de trabalho e nada enviado ao remoto):** o celular passa a consultar a loja e a baixar o pacote da versão
-  mais nova pelo mesmo `latest.json` assinado do computador, com aviso na tela
-  que não bloqueia nada e entrega da instalação ao Android depois de conferir o
-  SHA-256. São **oito classes novas** e a lista de permissões foi de **9 para 10**
-  (entra `REQUEST_INSTALL_PACKAGES`); o `AndroidManifest.xml` ganhou um
-  `FileProvider` que só empresta `cacheDir/canal`. A suíte passou de **109 para
-  156 testes** (16 classes) e o gate oficial rodou: **156 verdes** em cada variante,
-  **lint sem erros** e APK debug 2.541.284 B (SHA-256 `cff9677c…7eb36ff`), com
-  `gradlew --no-daemon` porque o daemon não hospeda nesta máquina. Nada exercitado
-  em aparelho, nenhuma etiqueta, nenhuma release: a publicação espera a bancada
-  #171 e a palavra do dono. O pacote anunciado no `latest.json` continua sendo só
-  o do computador até a ferramenta assinar com `--android-tag`.
+  `4fe511ad…59fc2c3`) exercitado em emulador Android 13. Nada commitado, nem
+  etiqueta, nem release: a publicação espera a palavra do dono.
 
 - **1.7 (código 8, publicada em 15/11/2026):** licença digitada
   no painel em vez de lida por SMS (permissão e receptor de SMS removidos);

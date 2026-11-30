@@ -17,6 +17,10 @@ import java.util.Locale;
  *
  * O pedido leva so o numero da versao instalada e o nome do canal. Nao sai do celular
  * nada que aponte para a pessoa ou para a loja dela.
+ *
+ * O piso publicado no manifesto (min_supported) e comparado com o nome da versao
+ * instalada. Abaixo dele, a tela deixa de oferecer o "Depois", mas nenhuma funcao do app
+ * se desliga: o aviso e a acao, nao a trava.
  */
 public final class ClienteDeCanal {
 
@@ -43,6 +47,11 @@ public final class ClienteDeCanal {
         SEM_PACOTE,
         /** Ha pacote mais novo, conferido e assinado: a tela pode avisar. */
         PACOTE_NOVO,
+        /**
+         * Ha pacote mais novo e esta versao caiu abaixo do piso que o canal publicou
+         * (min_supported): o aviso deixa de ser opcional e o "Depois" nao vale.
+         */
+        ABAIXO_DO_PISO,
         /** Nada conferiu: nem rede, nem assinatura. A guarda antiga continua valendo. */
         RECUSADO
     }
@@ -61,7 +70,12 @@ public final class ClienteDeCanal {
         }
 
         public boolean mostraAviso() {
-            return estado == Estado.PACOTE_NOVO;
+            return estado == Estado.PACOTE_NOVO || estado == Estado.ABAIXO_DO_PISO;
+        }
+
+        /** true quando a tela nao pode oferecer o "Depois": o proprio manifesto manda. */
+        public boolean exigeAtualizacao() {
+            return estado == Estado.ABAIXO_DO_PISO || (anuncio != null && anuncio.obrigatoria);
         }
     }
 
@@ -74,19 +88,23 @@ public final class ClienteDeCanal {
     private final MemoriaDoCanal memoria;
     private final B64 base64;
     private final int codigoLocal;
+    /** O nome da versao instalada, para comparar com o piso que o canal publica. */
+    private final String nomeLocal;
     /** No celular e o pin da casa; a bancada passa a dela para assinar o proprio manifesto. */
     private final byte[] chavePublica;
 
-    public ClienteDeCanal(TransporteDoCanal transporte, MemoriaDoCanal memoria, B64 base64, int codigoLocal) {
-        this(transporte, memoria, base64, codigoLocal, ManifestoDoCanal.chaveDaCasa());
+    public ClienteDeCanal(TransporteDoCanal transporte, MemoriaDoCanal memoria, B64 base64, int codigoLocal,
+            String nomeLocal) {
+        this(transporte, memoria, base64, codigoLocal, nomeLocal, ManifestoDoCanal.chaveDaCasa());
     }
 
     public ClienteDeCanal(TransporteDoCanal transporte, MemoriaDoCanal memoria, B64 base64, int codigoLocal,
-            byte[] chavePublica) {
+            String nomeLocal, byte[] chavePublica) {
         this.transporte = transporte;
         this.memoria = memoria;
         this.base64 = base64;
         this.codigoLocal = codigoLocal;
+        this.nomeLocal = nomeLocal == null ? "" : nomeLocal;
         this.chavePublica = chavePublica;
     }
 
@@ -170,6 +188,14 @@ public final class ClienteDeCanal {
         if (!anuncio.pacote.maisNovoQue(codigoLocal)) {
             return new Verificacao(Estado.SEM_NOVIDADE, anuncio,
                     junta(sufixo, "o celular ja esta na versao do canal"));
+        }
+        // O piso vem antes do "Depois": quem esta abaixo do que a casa ainda suporta nao
+        // pode escolher ficar. E so um aviso mais forte na tela, nunca um bloqueio do
+        // envio e do recebimento que ja estao configurados.
+        if (NumeroDaVersao.anterior(nomeLocal, anuncio.piso)) {
+            return new Verificacao(Estado.ABAIXO_DO_PISO, anuncio,
+                    junta(sufixo, "esta instalada a versao " + nomeLocal + ", o canal suporta a partir da "
+                            + anuncio.piso));
         }
         if (!anuncio.obrigatoria && anuncio.pacote.nome.equals(memoria.versaoPulada())) {
             return new Verificacao(Estado.SEM_NOVIDADE, anuncio,

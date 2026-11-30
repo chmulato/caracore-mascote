@@ -115,20 +115,28 @@ public class DescarregaApkTest {
         assertFalse(DescarregaApk.nomeConferido(urlDaLoja("2.0"), ""));
     }
 
-    /** Fora do HTTPS a loja nao e confiavel: o mesmo portao do manifesto vale aqui. */
+    /** Fora dos hosts da casa a loja nao e confiavel, mesmo com HTTPS e hash certo. */
     @Test
-    public void enderecoForaDoHttpSEErrecusado() throws Exception {
+    public void enderecoForaDosHostsDaCasaErecusado() throws Exception {
         byte[] conteudo = "apk".getBytes(StandardCharsets.UTF_8);
-        Loja loja = new Loja(conteudo);
-        ManifestoDoCanal.Pacote pacote = new ManifestoDoCanal.Pacote(10, "2.1",
+        ManifestoDoCanal.Pacote http = new ManifestoDoCanal.Pacote(10, "2.1",
                 "http://caracore.com.br/" + DescarregaApk.nomeDoPacote("2.1"), CanalDeTeste.shaDe(conteudo), 3L);
-        try {
-            DescarregaApk.baixar(pacote, pasta(), loja);
-            fail("http nao pode baixar pacote");
-        } catch (DescarregaApk.Falha recusado) {
-            assertTrue(recusado.getMessage(), recusado.getMessage().contains("HTTPS"));
+        ManifestoDoCanal.Pacote servidorAlheio = new ManifestoDoCanal.Pacote(10, "2.1",
+                "https://descarga.exemplo.net/" + DescarregaApk.nomeDoPacote("2.1"),
+                CanalDeTeste.shaDe(conteudo), 3L);
+        ManifestoDoCanal.Pacote dominioCamuflado = new ManifestoDoCanal.Pacote(10, "2.1",
+                "https://caracore.com.br.exemplo.net/" + DescarregaApk.nomeDoPacote("2.1"),
+                CanalDeTeste.shaDe(conteudo), 3L);
+        for (ManifestoDoCanal.Pacote pacote : new ManifestoDoCanal.Pacote[]{http, servidorAlheio, dominioCamuflado}) {
+            Loja loja = new Loja(conteudo);
+            try {
+                DescarregaApk.baixar(pacote, pasta(), loja);
+                fail("nao era para baixar de " + pacote.url);
+            } catch (DescarregaApk.Falha recusado) {
+                assertTrue(recusado.getMessage(), recusado.getMessage().contains("hosts da casa"));
+            }
+            assertEquals("recusa antes de falar com a loja", 0, loja.aberturas.size());
         }
-        assertEquals(0, loja.aberturas.size());
     }
 
     /** O anuncio diz um tamanho e vem outro: recusa antes de entregar o arquivo. */

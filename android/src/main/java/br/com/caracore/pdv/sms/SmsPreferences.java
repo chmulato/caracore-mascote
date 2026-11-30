@@ -37,6 +37,9 @@ public final class SmsPreferences {
     /** Par de chaves da criptografia de ponta a ponta (privada protegida pelo Keystore). */
     private static final String KEY_E2E_PRIVATE = "e2e_private";
     private static final String KEY_E2E_PUBLIC = "e2e_public";
+    private static final String KEY_E2E_CARIMBO = "e2e_private.carimbo";
+    private static final String KEY_E2E_SONDA = "e2e_private.sonda";
+    private static final String KEY_E2E_AVISO = "e2e_aviso";
 
     public static final int DAILY_LIMIT = 300;
     private static final int SEEN_JOBS_LIMIT = 100;
@@ -213,11 +216,45 @@ public final class SmsPreferences {
         return prefs.getString(KEY_E2E_PUBLIC, null);
     }
 
-    public void setE2eKeys(String wrappedPrivateKey, String publicKey) {
+    /** O formato de blob de quem gravou a chave privada; null = veio de versao anterior. */
+    public String getE2eCarimbo() {
+        return prefs.getString(KEY_E2E_CARIMBO, null);
+    }
+
+    /** A sonda selada que prova se a chave do aparelho ainda e a mesma de quem gravou. */
+    public String getE2eSonda() {
+        return prefs.getString(KEY_E2E_SONDA, null);
+    }
+
+    public void setE2eKeys(String wrappedPrivateKey, String publicKey, String carimbo, String sonda) {
         prefs.edit()
                 .putString(KEY_E2E_PRIVATE, wrappedPrivateKey)
                 .putString(KEY_E2E_PUBLIC, publicKey)
+                .putString(KEY_E2E_CARIMBO, carimbo)
+                .putString(KEY_E2E_SONDA, sonda)
                 .apply();
+    }
+
+    /** Descarta o par que a chave deste aparelho nao abre mais. */
+    public void esquecerE2e() {
+        prefs.edit().remove(KEY_E2E_PRIVATE).remove(KEY_E2E_PUBLIC)
+                .remove(KEY_E2E_CARIMBO).remove(KEY_E2E_SONDA).apply();
+    }
+
+    /**
+     * O nome do estado da protegao de ponta a ponta, para a tela explicar. Null quando a
+     * ponta a ponta esta de pe: o aviso nao e um recado gravado, e o retrato de agora.
+     */
+    public String getE2eAviso() {
+        return prefs.getString(KEY_E2E_AVISO, null);
+    }
+
+    public void setE2eAviso(String estado) {
+        if (estado == null) {
+            prefs.edit().remove(KEY_E2E_AVISO).apply();
+        } else {
+            prefs.edit().putString(KEY_E2E_AVISO, estado).apply();
+        }
     }
 
     /** Consome uma unidade da cota local do dia; false quando o celular atingiu o teto. */
