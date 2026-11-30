@@ -6,6 +6,7 @@ Sem rede, sem celular e sem dados reais: tudo acontece numa pasta temporaria.
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -38,6 +39,61 @@ def _regras_do_arquivo(caminho):
         ["icacls", str(caminho)], capture_output=True, text=True, check=False
     )
     return [linha.strip() for linha in resposta.stdout.splitlines() if ":(" in linha]
+
+
+#: o desenho da fila na versao 1, congelado aqui dentro do teste: e contra estes bytes
+#: que a migracao se prova. Nao se importa da producao - importa-la esconderia a troca.
+_V1_DDL = """
+CREATE TABLE messages (
+    id TEXT PRIMARY KEY,
+    origem TEXT NOT NULL CHECK (origem IN ('PDV', 'HUB')),
+    external_id_enc TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    recipient_enc TEXT NOT NULL,
+    recipient_tag TEXT NOT NULL,
+    text_enc TEXT NOT NULL,
+    status TEXT NOT NULL,
+    motivo TEXT NOT NULL DEFAULT '',
+    transport TEXT NOT NULL DEFAULT '',
+    device_id TEXT NOT NULL DEFAULT '',
+    reference TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    sent_at REAL NOT NULL DEFAULT 0,
+    delivered_at REAL NOT NULL DEFAULT 0,
+    finished_at REAL NOT NULL DEFAULT 0,
+    UNIQUE (origem, idempotency_key)
+);
+CREATE INDEX ix_messages_claim ON messages (origem, status, created_at);
+CREATE TABLE counters (origem TEXT PRIMARY KEY, seq INTEGER NOT NULL DEFAULT 0);
+"""
+
+
+def _fila_da_versao_1(caminho, vault):
+    """Escreve um banco no formato antigo, com pedido cifrado pelo cofre desta estacao."""
+    conn = sqlite3.connect(str(caminho))
+    try:
+        conn.executescript(_V1_DDL)
+        for origem, externo in (("PDV", "venda-antiga"), ("HUB", "aviso-antigo")):
+            conn.execute(
+                "INSERT INTO messages (id, origem, external_id_enc, idempotency_key,"
+                " recipient_enc, recipient_tag, text_enc, status, attempts, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 'fila', 0, 1700000000, 1700000000)",
+                (
+                    f"linha-{origem}",
+                    origem,
+                    vault.deterministic(f"{origem}|{externo}", DOMAIN_EXTERNAL),
+                    f"chave-{origem}",
+                    vault.seal(NUMERO),
+                    vault.tag(NUMERO, DOMAIN_RECIPIENT),
+                    vault.seal(CONTEUDO),
+                ),
+            )
+        conn.execute("PRAGMA user_version=1")
+        conn.commit()
+    finally:
+        conn.close()
 
 
 class MessagingStoreTestCase(unittest.TestCase):
@@ -109,7 +165,7 @@ class MessagingStoreTestCase(unittest.TestCase):
 
     def test_pedido_invalido_recusado_antes_de_entrar_na_fila(self):
         with self.assertRaises(InvalidRequest):
-            self.store.enqueue(origem="LOJA", external_id="x", recipient=NUMERO, text="oi")
+            self.store.enqueue(origem="loja-1", external_id="x", recipient=NUMERO, text="oi")
         with self.assertRaises(InvalidRequest):
             self.guardar(numero="123")
         with self.assertRaises(InvalidRequest):
@@ -129,6 +185,110 @@ class MessagingStoreTestCase(unittest.TestCase):
         self.guardar(externo="b", chave="b")
         with self.assertRaises(QueueFull):
             self.guardar(externo="c", chave="c")
+
+    # ---------------------------------------------------------------- migracao
+
+    def test_migracao_do_banco_antigo_preserva_cada_pedido(self):
+        casa = tempfile.TemporaryDirectory()
+        self.addCleanup(casa.cleanup)
+        banco = Path(casa.name) / "messaging.db"
+        _fila_da_versao_1(banco, self.vault)
+        antigo = sqlite3.connect(str(banco))
+        try:
+            self.assertEqual(1, int(antigo.execute("PRAGMA user_version").fetchone()[0]))
+            self.assertIn(
+                "CHECK (origem IN",
+                antigo.execute("SELECT sql FROM sqlite_master WHERE name = 'messages'").fetchone()[0],
+            )
+        finally:
+            antigo.close()
+
+        store = MessageStore(banco, self.vault, max_pending=50)
+        self.addCleanup(store.close)
+
+        self.assertEqual(1, store.migracao["de"])
+        self.assertTrue(store.migracao["reconstruiu"])
+        self.assertEqual(2, store.migracao["linhas"])
+        self.assertEqual(2, int(store.handle.execute("PRAGMA user_version").fetchone()[0]))
+        desenho = store.handle.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'messages'"
+        ).fetchone()["sql"]
+        self.assertNotIn("CHECK (origem", desenho, "a trava velha continua no banco migrado")
+        self.assertEqual(
+            ["linha-HUB", "linha-PDV"],
+            sorted(linha["id"] for linha in store.handle.execute("SELECT id FROM messages")),
+        )
+        nomes = {linha["name"] for linha in store.handle.execute("PRAGMA index_list(messages)")}
+        for indice in ("ix_messages_claim", "ix_messages_external", "ix_messages_recipient"):
+            self.assertIn(indice, nomes, f"a migracao perdeu o indice {indice}")
+
+        recuperada = store.get("PDV", "linha-PDV")
+        self.assertEqual(NUMERO, recuperada.recipient)
+        self.assertEqual(CONTEUDO, recuperada.text)
+        self.assertEqual("venda-antiga", recuperada.external_id)
+        self.assertIsNone(store.get("HUB", "linha-PDV"))
+        self.assertEqual("PDV", store.origem_da_mensagem("linha-PDV"))
+
+        _, criado = store.enqueue(
+            origem="INK", external_id="agenda-1", recipient=NUMERO, text=CONTEUDO, idempotency_key="k-ink"
+        )
+        self.assertTrue(criado)
+        self.assertEqual(1, store.counts("INK")[STATUS_FILA])
+        self.assertEqual(1, store.counts("PDV")[STATUS_FILA])
+
+        store.close()
+        reaberta = MessageStore(banco, self.vault, max_pending=50)
+        self.addCleanup(reaberta.close)
+        self.assertFalse(reaberta.migracao["reconstruiu"], "reabrir banco novo nao se reconstroi")
+        self.assertEqual(3, reaberta.counts()[STATUS_FILA])
+
+    def test_banco_com_coluna_desconhecida_nao_e_reescrito_em_cima(self):
+        casa = tempfile.TemporaryDirectory()
+        self.addCleanup(casa.cleanup)
+        banco = Path(casa.name) / "messaging.db"
+        estranho = sqlite3.connect(str(banco))
+        estranho.execute("CREATE TABLE messages (id TEXT PRIMARY KEY, origem TEXT NOT NULL)")
+        estranho.execute("PRAGMA user_version=1")
+        estranho.commit()
+        estranho.close()
+
+        with self.assertRaises(StorageError):
+            MessageStore(banco, self.vault, max_pending=5)
+
+        depois = sqlite3.connect(str(banco))
+        try:
+            self.assertEqual(
+                "CREATE TABLE messages (id TEXT PRIMARY KEY, origem TEXT NOT NULL)",
+                depois.execute("SELECT sql FROM sqlite_master WHERE name = 'messages'").fetchone()[0],
+            )
+            self.assertEqual(1, int(depois.execute("PRAGMA user_version").fetchone()[0]))
+        finally:
+            depois.close()
+
+    # ------------------------------------------------------------- vocabulario
+
+    def test_codigo_novo_ganha_linha_sem_pedir_versao_nova(self):
+        for origem, externo in (("INK", "ag-1"), ("CSO", "ct-e-1"), ("LAUDA", "ld-1")):
+            _, criado = self.guardar(origem=origem, externo=externo, chave=f"k-{origem}")
+            self.assertTrue(criado, f"{origem} nao entrou na fila")
+        self.assertEqual(("CSO", "INK", "LAUDA"), tuple(o for o in self.store.origens_na_fila() if o != "PDV"))
+        self.assertIn("LAUDA", self.store.origens_pendentes())
+        self.assertEqual("LAUDA", self.store.origem_da_mensagem(
+            self.store.get_by_external("LAUDA", "ld-1").id
+        ))
+        self.assertEqual("", self.store.origem_da_mensagem("id-que-ninguem-tem"))
+
+    def test_origem_fora_do_formato_nao_chega_na_fila(self):
+        for ruim in ("", "L", "1NK", "loja-1", "P" * 13, "O K", "-PDV"):
+            with self.assertRaises(InvalidRequest, msg=f"{ruim!r} passou"):
+                self.guardar(origem=ruim)
+        self.assertEqual(0, self.store.counts()[STATUS_FILA])
+
+    def test_codigo_em_minusculo_entra_pela_forma_canonica(self):
+        guardado, _ = self.guardar(origem="ink", externo="ag-9", chave="k-ink-min")
+        self.assertEqual("INK", guardado.origem)
+        self.assertEqual(1, self.store.counts("INK")[STATUS_FILA])
+        self.assertEqual(0, self.store.counts("PDV")[STATUS_FILA])
 
     # ---------------------------------------------------------------- isolamento
 

@@ -38,19 +38,41 @@ public final class EmailKeystore {
     private EmailKeystore() {
     }
 
+    /** A cifra desta casa, entregue ao carimbo para ele nomear o que nao abre. */
+    private static final CarimboDeFormato.Cifra CIFRA = new CarimboDeFormato.Cifra() {
+        @Override
+        public String cifrar(String texto) throws Exception {
+            return EmailKeystore.cifrar(texto);
+        }
+
+        @Override
+        public String decifrar(String blob) throws Exception {
+            return EmailKeystore.decifrar(blob);
+        }
+    };
+
     // ------------------------------------------------------------------ senha de app
 
     public static boolean guardarSenhaDeApp(Context context, String senha) {
         return guardar(context, SENHA_DE_APP, senha);
     }
 
+    /** true quando ha uma senha guardada que este aparelho ainda consegue abrir. */
     public static boolean temSenhaDeApp(Context context) {
-        return texto(context, SENHA_DE_APP) != null;
+        return estadoSenhaDeApp(context) == CarimboDeFormato.Estado.ABRE;
+    }
+
+    /**
+     * O que a senha guardada nesta casa de e-mail esta dizendo. Nada aqui depende do
+     * conteudo: e o que a tela precisa para nao deixar a ponte cair em claro calada.
+     */
+    public static CarimboDeFormato.Estado estadoSenhaDeApp(Context context) {
+        return abrir(context, SENHA_DE_APP).estado;
     }
 
     /** Null quando nao ha senha guardada ou quando a chave do aparelho nao abre mais. */
     public static String senhaDeApp(Context context) {
-        return abrir(context, SENHA_DE_APP);
+        return abrir(context, SENHA_DE_APP).texto;
     }
 
     public static void esquecerSenhaDeApp(Context context) {
@@ -65,8 +87,12 @@ public final class EmailKeystore {
             return false;
         }
         try {
+            String chave = PREFIXO + nome;
             preferencias(context).edit()
-                    .putString(PREFIXO + nome, cifrar(valor.trim())).apply();
+                    .putString(chave, cifrar(valor.trim()))
+                    .putString(CarimboDeFormato.chaveCarimbo(chave), CarimboDeFormato.NOSSO)
+                    .putString(CarimboDeFormato.chaveSonda(chave), CarimboDeFormato.selar(CIFRA))
+                    .apply();
             return true;
         } catch (Exception e) {
             PdvSmsLogger.i("EmailKeystore", "nao foi possivel guardar: " + e.getClass().getSimpleName());
@@ -74,26 +100,29 @@ public final class EmailKeystore {
         }
     }
 
-    private static String abrir(Context context, String nome) {
-        String guardado = texto(context, nome);
-        if (guardado == null) {
-            return null;
+    /** Abre o segredo e, quando nao abre, nomeia o motivo sem tocar no conteudo. */
+    private static CarimboDeFormato.Abertura abrir(Context context, String nome) {
+        SharedPreferences prefs = preferencias(context);
+        String chave = PREFIXO + nome;
+        CarimboDeFormato.Abertura tentativa = CarimboDeFormato.tentar(
+                prefs.getString(chave, null),
+                prefs.getString(CarimboDeFormato.chaveCarimbo(chave), null),
+                prefs.getString(CarimboDeFormato.chaveSonda(chave), null),
+                CIFRA);
+        if (!tentativa.abriu() && tentativa.estado != CarimboDeFormato.Estado.NENHUM) {
+            // a chave do aparelho foi trocada, o blob se danificou ou veio de um app mais novo
+            PdvSmsLogger.i("EmailKeystore", "senha de app indisponivel: " + tentativa.estado);
         }
-        try {
-            return decifrar(guardado);
-        } catch (Exception e) {
-            // a chave do aparelho foi trocada ou apagada: o segredo se refaz na tela
-            PdvSmsLogger.i("EmailKeystore", "nao foi possivel abrir: " + e.getClass().getSimpleName());
-            return null;
-        }
+        return tentativa;
     }
 
     private static void apagar(Context context, String nome) {
-        preferencias(context).edit().remove(PREFIXO + nome).apply();
-    }
-
-    private static String texto(Context context, String nome) {
-        return preferencias(context).getString(PREFIXO + nome, null);
+        String chave = PREFIXO + nome;
+        preferencias(context).edit()
+                .remove(chave)
+                .remove(CarimboDeFormato.chaveCarimbo(chave))
+                .remove(CarimboDeFormato.chaveSonda(chave))
+                .apply();
     }
 
     private static SharedPreferences preferencias(Context context) {

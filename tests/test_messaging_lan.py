@@ -50,6 +50,8 @@ TEXTO = "Retire sua encomenda"
 CHAVE_PDV = base64.b64encode(b"p" * 32).decode("ascii")
 CHAVE_HUB = base64.b64encode(b"h" * 32).decode("ascii")
 CHAVE_ALHEIA = base64.b64encode(b"x" * 32).decode("ascii")
+#: codigo que o mascote nao conhece de nome: so o formato vale
+CHAVE_INK = base64.b64encode(b"i" * 32).decode("ascii")
 
 
 def pedido(**campo) -> Message:
@@ -230,11 +232,20 @@ class AjustesTeste(unittest.TestCase):
         opcoes = LanSettings(segredo=CHAVE_PDV, segredos_por_origem={"HUB": CHAVE_HUB, "PDV": ""})
         self.assertEqual(opcoes.segredo_para("HUB"), CHAVE_HUB)
         self.assertEqual(opcoes.segredo_para("pdv"), CHAVE_PDV)
-        self.assertEqual(opcoes.segredo_para("NADA"), "")
+        self.assertEqual(opcoes.segredo_para("INK"), CHAVE_PDV)
+        self.assertEqual(opcoes.segredo_para("loja de apoio"), "")
 
-    def test_origem_desconhecida_nao_entra_na_lista(self):
-        opcoes = LanSettings(segredos_por_origem={"HUB": CHAVE_HUB, "LOJA": CHAVE_ALHEIA, "PDV": "  "})
-        self.assertEqual(sorted(opcoes.segredos_por_origem), ["HUB"])
+    def test_codigo_fora_do_formato_nao_entra_na_lista(self):
+        opcoes = LanSettings(
+            segredos_por_origem={
+                "HUB": CHAVE_HUB,
+                "loja de apoio": CHAVE_ALHEIA,
+                "PDV": "  ",
+                "INK": CHAVE_INK,
+            }
+        )
+        self.assertEqual(sorted(opcoes.segredos_por_origem), ["HUB", "INK"])
+        self.assertEqual(opcoes.segredos_por_origem["INK"], CHAVE_INK)
 
     def test_as_chaves_vao_da_origem_para_o_pareamento_unico(self):
         opcoes = LanSettings(segredo=CHAVE_PDV, segredos_por_origem={"HUB": CHAVE_HUB})
@@ -436,8 +447,18 @@ class EnvioTeste(unittest.TestCase):
 
     def test_sem_origem_nao_ha_pedido(self):
         motorista_, fabrica = motorista()
-        self.assertEqual(motorista_.submit(pedido(origem="LOJA")).outcome, "recusado")
+        self.assertEqual(motorista_.submit(pedido(origem="")).outcome, "recusado")
+        self.assertEqual(motorista_.submit(pedido(origem="loja de apoio")).outcome, "recusado")
         self.assertEqual(fabrica.tentativas, [])
+
+    def test_codigo_novo_com_segredo_proprio_abre_o_canal(self):
+        """Origem que o codigo do mascote nao conhece, mas o arquivo pareou, envia igual."""
+        motorista_, fabrica = motorista(ajustes(segredo="", segredos_por_origem={"INK": CHAVE_INK}))
+        resultado = motorista_.submit(pedido(origem="INK"))
+        self.assertNotEqual(resultado.outcome, "recusado")
+        self.assertTrue(fabrica.tentativas, "o celular nao foi procurado para a origem nova")
+        comando = fabrica.comando(0, crypto.key_from_base64(CHAVE_INK))
+        self.assertEqual(comando["origem"], "INK")
 
     def test_sem_pareamento_da_origem_o_meio_indisponivel(self):
         motorista_, fabrica = motorista(ajustes(segredo="", segredos_por_origem={"HUB": CHAVE_HUB}))

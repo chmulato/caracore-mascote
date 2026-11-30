@@ -50,21 +50,82 @@ public final class E2ECrypto {
     private E2ECrypto() {
     }
 
+    /**
+     * A cifra do Keystore desta casa, dada ao carimbo so para a sonda: um texto curto e
+     * sem acento que abre ou nao abre conforme a chave do aparelho. A chave privada em si
+     * e binaria e nunca passa por aqui.
+     */
+    private static final CarimboDeFormato.Cifra CIFRA = new CarimboDeFormato.Cifra() {
+        @Override
+        public String cifrar(String texto) throws Exception {
+            return wrap(texto.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public String decifrar(String blob) throws Exception {
+            return new String(unwrap(blob), StandardCharsets.UTF_8);
+        }
+    };
+
     /** Devolve a chave pública (Base64) criando o par na primeira vez. */
     public static synchronized String ensureKeyPair(Context context) throws Exception {
         SmsPreferences prefs = new SmsPreferences(context);
         String publicB64 = prefs.getE2ePublicKey();
-        String privateB64 = prefs.getE2ePrivateKey();
-        if (publicB64 != null && !publicB64.isEmpty() && privateB64 != null && !privateB64.isEmpty()) {
-            return publicB64;
+        if (publicB64 != null && !publicB64.isEmpty()
+                && prefs.getE2ePrivateKey() != null && !prefs.getE2ePrivateKey().isEmpty()) {
+            CarimboDeFormato.Estado estado = estado(prefs);
+            if (estado == CarimboDeFormato.Estado.ABRE) {
+                prefs.setE2eAviso(null);
+                return publicB64;
+            }
+            if (estado == CarimboDeFormato.Estado.FORMATO_MAIS_NOVO) {
+                // gravado por um app mais novo: apagar daqui deitaria fora o pareamento que ele espera achar
+                prefs.setE2eAviso(estado.name());
+                throw new PdvSmsException("par de ponta a ponta gravado por um app mais novo",
+                        "Este celular tem uma protegao gravada por um aplicativo mais novo. "
+                                + "Atualize o aplicativo para voltar a cifrar.");
+            }
+            // a assinatura do APK mudou (ou o blob se danificou): a chave privada guardada nao abre
+            // fala nenhuma, entao o par se refaz aqui e o computador recebe a nova pela fala de sempre
+            PdvSmsLogger.i("E2ECrypto", "par de ponta a ponta indisponivel (" + estado
+                    + "): criando o par deste aparelho.");
         }
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec(CURVE));
         KeyPair pair = generator.generateKeyPair();
         byte[] point = encodePoint(((ECPublicKey) pair.getPublic()).getW());
-        prefs.setE2eKeys(wrap(pair.getPrivate().getEncoded()), Base64.encodeToString(point, Base64.NO_WRAP));
+        String publicPoint = Base64.encodeToString(point, Base64.NO_WRAP);
+        prefs.setE2eKeys(wrap(pair.getPrivate().getEncoded()), publicPoint,
+                CarimboDeFormato.NOSSO, CarimboDeFormato.selar(CIFRA));
+        prefs.setE2eAviso(null);
         PdvSmsLogger.i("E2ECrypto", "Par de chaves de ponta a ponta criado.");
-        return Base64.encodeToString(point, Base64.NO_WRAP);
+        return publicPoint;
+    }
+
+    /**
+     * O que o par de ponta a ponta deste celular esta dizendo, sem abrir o conteudo de
+     * pedido nenhum: a tela e o servico usam isto para nao operar em claro calados.
+     */
+    public static CarimboDeFormato.Estado estado(Context context) {
+        return estado(new SmsPreferences(context));
+    }
+
+    private static CarimboDeFormato.Estado estado(SmsPreferences prefs) {
+        String privada = prefs.getE2ePrivateKey();
+        if (privada == null || privada.isEmpty()) {
+            return CarimboDeFormato.Estado.NENHUM;
+        }
+        String carimbo = prefs.getE2eCarimbo();
+        if (!CarimboDeFormato.legivel(carimbo)) {
+            return CarimboDeFormato.Estado.FORMATO_MAIS_NOVO;
+        }
+        try {
+            unwrap(privada);
+            return CarimboDeFormato.Estado.ABRE;
+        } catch (Exception naoAbre) {
+            String sonda = prefs.getE2eSonda();
+            return CarimboDeFormato.motivo(carimbo, sonda, CarimboDeFormato.confere(CIFRA, sonda));
+        }
     }
 
     public static String getPublicKeyBase64(Context context) {
@@ -81,9 +142,13 @@ public final class E2ECrypto {
         if (raw.length < POINT_LEN + IV_LEN + TAG_LEN || raw[0] != 0x04) {
             throw new IllegalArgumentException("envelope invalido");
         }
-        String privateB64 = new SmsPreferences(context).getE2ePrivateKey();
+        SmsPreferences prefs = new SmsPreferences(context);
+        String privateB64 = prefs.getE2ePrivateKey();
         if (privateB64 == null || privateB64.isEmpty()) {
             throw new IllegalStateException("celular sem chave de criptografia");
+        }
+        if (!CarimboDeFormato.legivel(prefs.getE2eCarimbo())) {
+            throw new IllegalStateException("protecao gravada por um app mais novo neste celular");
         }
 
         BigInteger x = new BigInteger(1, slice(raw, 1, 32));
@@ -94,8 +159,16 @@ public final class E2ECrypto {
         PublicKey peer = KeyFactory.getInstance("EC")
                 .generatePublic(new ECPublicKeySpec(new ECPoint(x, y), spec));
 
+        byte[] pkcs8;
+        try {
+            pkcs8 = unwrap(privateB64);
+        } catch (Exception naoAbre) {
+            // a assinatura do APK mudou ou o blob se danificou: isto nao e pedido cifrado errado
+            throw new IllegalStateException("a chave deste celular nao abre a propria chave privada: "
+                    + estado(prefs), naoAbre);
+        }
         PrivateKey mine = KeyFactory.getInstance("EC")
-                .generatePrivate(new PKCS8EncodedKeySpec(unwrap(privateB64)));
+                .generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
         KeyAgreement agreement = KeyAgreement.getInstance("ECDH");
         agreement.init(mine);
         agreement.doPhase(peer, true);

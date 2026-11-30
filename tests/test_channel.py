@@ -160,5 +160,49 @@ class TagsTest(unittest.TestCase):
         self.assertEqual(escolhida, ("gaspar-v1.10.0", "1.10.0"))
 
 
+class ConfigDoCanalTest(unittest.TestCase):
+    """Trava os nomes do arquivo contra a ordem que o aplicativo usa de verdade.
+
+    ``release/channel.json`` e a ficha da ferramenta de release; ``gaspar.updates``
+    e o que o computador do lojista consulta. Os dois apontam para os mesmos
+    enderecos, mas cada um com um papel: a publicacao escreve no Pages, e o
+    aplicativo pergunta ao gateway primeiro. O nome antigo (``channel_url`` para o
+    Pages) lia como se o Pages fosse o principal, e alguem podia "consertar"
+    trocando os valores - o que jogaria a prova pos-publicacao para o endereco que
+    guarda a resposta por ate 5 minutos, fora das sete tentativas de dez segundos.
+    """
+
+    def setUp(self):
+        self.config = canal.ler_config()
+
+    def test_os_dois_enderecos_sao_os_mesmos_do_aplicativo(self):
+        publicados = {self.config["url_de_publicacao"], self.config["url_de_gateway"]}
+        self.assertEqual(publicados, set(updates.CANAL_URLS))
+
+    def test_o_gateway_e_o_que_o_aplicativo_tenta_primeiro(self):
+        self.assertEqual(updates.CANAL_URL, self.config["url_de_gateway"])
+        self.assertEqual(updates.CANAL_RESERVA, self.config["url_de_publicacao"])
+
+    def test_a_prova_pos_publicacao_espera_a_origem_que_a_esteira_escreve(self):
+        # O gateway e espelho com cache: conferir so ele daria falso atraso.
+        self.assertNotEqual(self.config["url_de_publicacao"], updates.CANAL_URL)
+        self.assertTrue(self.config["url_de_publicacao"].startswith("https://"))
+
+    def test_os_nomes_antigos_nao_voltem_pela_metade(self):
+        for velho in ("channel_url", "mirror_url"):
+            self.assertNotIn(velho, self.config, f"{velho} voltou: a ficha esta mitadada")
+
+    def test_o_minimo_suportado_e_uma_versao_valida(self):
+        self.assertTrue(canal.VERSAO.match(self.config["min_supported"]))
+
+    def test_o_programa_nao_se_enxerga_abaixo_do_proprio_piso(self):
+        # Abaixo de min_supported a atualizacao vira obrigatoria. Se o piso subir
+        # acima da versao que esta no ar, o proprio programa se obriga a atualizar.
+        self.assertFalse(
+            updates._anterior(updates.__version__, self.config["min_supported"]),
+            f"gaspar {updates.__version__} estaria abaixo do piso {self.config['min_supported']}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

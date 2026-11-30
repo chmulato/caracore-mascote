@@ -2,8 +2,8 @@
 
 O texto fica em portugues porque e o que o lojista ve na tela. Os campos de
 identificacao (``origem`` e ``id_externo``) sao obrigatorios em todo pedido: e
-por eles que a resposta volta para o sistema certo quando PDV e Hub rodam no
-mesmo computador de balcao.
+por eles que a resposta volta para o sistema certo quando dois ou mais produtos
+rodam no mesmo computador de balcao.
 """
 
 from __future__ import annotations
@@ -13,7 +13,17 @@ from dataclasses import dataclass, field
 
 ORIGIN_PDV = "PDV"
 ORIGIN_HUB = "HUB"
-ORIGENS: tuple[str, ...] = (ORIGIN_PDV, ORIGIN_HUB)
+ORIGIN_INK = "INK"
+ORIGIN_CSO = "CSO"
+
+#: os produtos que ja tem apelido na tela. Nao e uma lista do que a barra aceita:
+#: quem manda na porta e o padrao de codigo, e foi assim que ela deixou de ser de
+#: um produto so.
+ORIGENS_CONHECIDAS: tuple[str, ...] = (ORIGIN_PDV, ORIGIN_HUB, ORIGIN_INK, ORIGIN_CSO)
+
+MIN_ORIGEM = 2
+MAX_ORIGEM = 12
+_ORIGEM_PADRAO = re.compile(r"[A-Z][A-Z0-9_]{1,11}")
 
 STATUS_FILA = "fila"
 STATUS_ENVIANDO = "enviando"
@@ -51,10 +61,17 @@ _NON_DIGITS = re.compile(r"[^0-9+]")
 
 
 def validar_origem(origem: object) -> str:
-    """Aceita so as origens conhecidas, em qualquer grafia, e devolve a canonical."""
+    """Aceita qualquer codigo de origem no formato do contrato e devolve a forma canonica.
+
+    O codigo e a identidade do produto que pede, nao uma chave estrangeira para
+    uma lista interna: um programa novo passa a usar a barra sem esperar release.
+    """
     text = str(origem or "").strip().upper()
-    if text not in ORIGENS:
-        raise ValueError(f"origem desconhecida: use {' ou '.join(ORIGENS)}")
+    if not _ORIGEM_PADRAO.fullmatch(text):
+        raise ValueError(
+            f"origem invalida: use {MIN_ORIGEM} a {MAX_ORIGEM} caracteres "
+            "(comece com letra maiuscula; letras, digitos ou _)"
+        )
     return text
 
 

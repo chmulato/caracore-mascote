@@ -7,7 +7,7 @@ mas as filas, as cotas e as credenciais continuam separadas.
 
 from __future__ import annotations
 
-from gaspar.messaging.model import ORIGENS, validar_origem
+from gaspar.messaging.model import ORIGENS_CONHECIDAS, validar_origem
 from gaspar.messaging.transport import Health, SmsTransportDriver
 
 from ..errors import MessagingError
@@ -58,7 +58,11 @@ class TransportRegistry:
         return [self._drivers[name] for name in sorted(self._drivers)]
 
     def bindings(self) -> dict[str, str]:
-        return {origem: self._by_origin[origem] for origem in ORIGENS if origem in self._by_origin}
+        return dict(sorted(self._by_origin.items()))
+
+    def origins(self) -> tuple[str, ...]:
+        """As origens que a barra apresenta: as conhecidas mais quem tem meio escolha."""
+        return tuple(sorted(set(self._by_origin) | set(ORIGENS_CONHECIDAS)))
 
     def health_for(self, origem: str) -> Health:
         """Checagem de uma unica origem. Um produto nao mexe no meio do vizinho."""
@@ -79,7 +83,7 @@ class TransportRegistry:
 
         result: dict[str, Health] = {}
         cache: dict[str, Health] = {}
-        for origem in ORIGENS:
+        for origem in self.origins():
             driver = self.driver_for(origem)
             if driver is None:
                 result[origem] = Health(False, "nenhum meio ativo para esta origem")

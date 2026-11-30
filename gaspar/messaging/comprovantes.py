@@ -12,7 +12,6 @@ ou que chega tarde demais para mudar alguma coisa e respondido sem efeito.
 from __future__ import annotations
 
 from .model import (
-    ORIGENS,
     STATUS_ENTREGUE,
     STATUS_ENVIADO,
     STATUS_FALHOU,
@@ -75,12 +74,16 @@ def _abrir(registry, corpo: object) -> tuple[str, str, str]:
 
 
 def _procurar(store, referencia: str):
-    """O recibo traz so o identificador; a origem vem da fila, nunca do celular."""
-    for origem in ORIGENS:
-        message = store.get(origem, referencia)
-        if message is not None:
-            return message
-    return None
+    """O recibo traz so o identificador; a origem vem da fila, nunca do celular.
+
+    O ``id`` do pedido e unico na tabela inteira, entao uma leitura resolve o dono:
+    nao ha mais percorrer a lista de produtos, que era o que deixava um codigo novo
+    sem comprovante registrado.
+    """
+    origem = store.origem_da_mensagem(referencia)
+    if not origem:
+        return None
+    return store.get(origem, referencia)
 
 
 def _log(log, message: str) -> None:

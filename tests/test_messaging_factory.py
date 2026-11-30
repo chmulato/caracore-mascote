@@ -299,6 +299,7 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
                         },
                         NOME_EMAIL: {
                             "enabled": True,
+                            "fora_do_alcance": True,
                             "smtp_host": "smtp.exemplo.com.br",
                             "smtp_port": 465,
                             "smtp_security": "ssl",
@@ -330,6 +331,7 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
 
         caixa = registry.driver_for("HUB")
         self.assertIsInstance(caixa, EmailBridgeDriver)
+        self.assertTrue(caixa.settings.fora_do_alcance, "o exemplo do manual e que arma a saida")
         self.assertTrue(caixa.health().available, caixa.health().reason)
         self.assertEqual(str(self.home / ARQUIVO_ESTADO_EMAIL), caixa.settings.state_path)
         self.assertFalse((self.home / ARQUIVO_ESTADO_EMAIL).exists())

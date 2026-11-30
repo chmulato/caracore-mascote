@@ -47,8 +47,10 @@ except Exception as _sms_import_error:
 try:
     from .messaging.config import load_config as load_messaging_config
     from .messaging.convivencia import motivo_celular_reservado, origens_com_celular
-    from .messaging.model import ORIGENS
-    from .messaging.service import MessagingService
+    from .messaging.credentials import CredentialVault
+    from .messaging.model import ORIGENS_CONHECIDAS, validar_origem
+    from .messaging.service import DB_FILENAME as MESSAGING_DB_FILENAME, MessagingService
+    from .messaging.store import MessageStore
     from .messaging.transport import Health
     from .messaging.transports.android_lan import NOME_MOTORISTA as CANAL_CELULAR
     from .messaging.transports.factory import construir as construir_meio
@@ -75,8 +77,13 @@ MEIO_APELIDO = {
 }
 APELIDO_DO_MEIO = {apelido: nome for nome, apelido in MEIO_APELIDO.items()}
 
-#: os dois programas que pedem mensagens
-ORIGEM_APELIDO = {"PDV": "CaraCore PDV", "HUB": "CaraCore Hub"}
+#: os programas da familia que pedem mensagens ao mascote
+ORIGEM_APELIDO = {
+    "PDV": "CaraCore PDV",
+    "HUB": "CaraCore Hub",
+    "INK": "Ink Agenda",
+    "CSO": "CaraCore CSO",
+}
 
 #: os canais mostrados na tela, na ordem em que o lojista os ve
 def _canais_da_tela() -> list[str]:
@@ -87,6 +94,26 @@ def _canais_da_tela() -> list[str]:
 
 def _rotulo_origem(origem: str) -> str:
     return ORIGEM_APELIDO.get(origem, origem)
+
+
+def _origens_da_barra(config: object = None, extras: object = ()) -> list[str]:
+    """As linhas que a tela mostra: os produtos conhecidos mais o que o arquivo cita.
+
+    Um codigo novo escrito a mao no arquivo de ajustes ganha linha na barra sem
+    esperar versao nova do mascote. Origem fora do formato do contrato nao vira
+    linha torta: fica de fora e o arquivo continua valido para as outras.
+    """
+    citadas = set(ORIGENS_CONHECIDAS) | {str(x) for x in (extras or ())}
+    escolhas = getattr(config, "transports", None)
+    if isinstance(escolhas, dict):
+        citadas |= {str(x) for x in escolhas}
+    validas = set()
+    for chave in citadas:
+        try:
+            validas.add(validar_origem(chave))
+        except ValueError:
+            continue
+    return sorted(validas)
 
 
 def _rotulo_meio(nome: str) -> str:
@@ -126,6 +153,12 @@ def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
         ),
         CANAL_EMAIL: (
             ("enabled", "Esta caixa de e-mail esta ligada", "caixa", False),
+            (
+                "fora_do_alcance",
+                "Liga fora de alcance: deixa a mensagem sair da rede da loja, pela internet",
+                "caixa",
+                False,
+            ),
             ("user", "Conta da loja", "texto", ""),
             ("password", "Senha de app da conta", "senha", ""),
             ("smtp_host", "Servidor de saida", "texto", ""),
@@ -167,6 +200,12 @@ class GasparApp:
         self._meios_window = None
         self._meio_campos: dict[str, dict[str, object]] = {}
         self._msg_sondas: dict[str, str] = {}
+        self._acesso_window = None
+        self._acesso_corpo = None
+        self._acesso_codigo_var: tk.StringVar | None = None
+        self._acesso_estado: tk.StringVar | None = None
+        self._acesso_linhas: dict[str, dict[str, object]] = {}
+        self._acesso_pares: dict[str, dict[str, str]] = {}
         self._logs_window = None
         self.events_text = None
         self.system_text = None
@@ -628,27 +667,24 @@ class GasparApp:
         self.msg_meio_var: dict[str, tk.StringVar] = {}
         self.msg_status_var: dict[str, tk.StringVar] = {}
         rotulos = [_rotulo_meio(nome) for nome in _canais_da_tela()]
+        self.msg_rotulos = rotulos
+        self.msg_quadro = quadro
         linha = 1
-        for origem in ORIGENS:
-            ttk.Label(quadro, text=f"{_rotulo_origem(origem)} envia por:").grid(
-                row=linha, column=0, sticky=tk.W, pady=(6, 0)
-            )
-            escolha = tk.StringVar(value=_rotulo_meio(""))
-            combo = ttk.Combobox(quadro, textvariable=escolha, values=rotulos, state="readonly", width=32)
-            combo.grid(row=linha, column=1, sticky=tk.EW, padx=(8, 0), pady=(6, 0))
-            combo.bind("<<ComboboxSelected>>", lambda _evento, o=origem: self._on_meio_change(o))
-            estado = tk.StringVar(value="")
-            ttk.Label(
-                quadro, textvariable=estado, style="Hint.TLabel", wraplength=520, justify=tk.LEFT
-            ).grid(row=linha + 1, column=0, columnspan=2, sticky=tk.W)
-            self.msg_meio_var[origem] = escolha
-            self.msg_status_var[origem] = estado
-            linha += 2
+        for origem in _origens_da_barra(self.messaging_config):
+            linha = self._linha_de_origem(quadro, linha, origem, rotulos)
+        self.msg_proxima_linha = linha
         acoes = ttk.Frame(quadro)
+        self.msg_acoes = acoes
         acoes.grid(row=linha, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
-        ttk.Button(acoes, text="Testar acesso", command=self._on_testar_acesso).pack(side=tk.LEFT)
+        self._montar_chave_de_alcance(acoes)
+        botoes = ttk.Frame(acoes)
+        botoes.grid(row=2, column=0, sticky=tk.W, pady=(6, 0))
+        ttk.Button(botoes, text="Testar acesso", command=self._on_testar_acesso).pack(side=tk.LEFT)
         ttk.Button(
-            acoes, text="Ajustar celular e caixa de e-mail", command=self._open_meios_window
+            botoes, text="Criar acesso de programa", command=self._abrir_janela_de_acesso
+        ).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(
+            botoes, text="Ajustar celular e caixa de e-mail", command=self._open_meios_window
         ).pack(side=tk.LEFT, padx=(8, 0))
         self.msg_verificado_var = tk.StringVar(
             value="Nenhum teste de acesso ainda. Ele nao envia mensagem nenhuma a ninguem."
@@ -660,6 +696,20 @@ class GasparApp:
             wraplength=520,
             justify=tk.LEFT,
         ).grid(row=linha + 1, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
+
+    def _montar_chave_de_alcance(self, pai: ttk.Frame) -> None:
+        """A chave que decide se a mensagem pode sair da rede da loja. Nasce desligada."""
+        self.msg_alcance_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            pai,
+            text="Liga fora de alcance",
+            variable=self.msg_alcance_var,
+            command=self._on_fora_do_alcance,
+        ).grid(row=0, column=0, sticky=tk.W)
+        self.msg_alcance_estado = tk.StringVar(value="")
+        ttk.Label(
+            pai, textvariable=self.msg_alcance_estado, style="Hint.TLabel", wraplength=520, justify=tk.LEFT
+        ).grid(row=1, column=0, sticky=tk.W, pady=(2, 0))
 
     def _init_sms(self) -> None:
         if not SMS_AVAILABLE:
@@ -914,6 +964,99 @@ class GasparApp:
         self._refresh_sms_ui()
         self._refresh_messaging_ui()
 
+    # ------------------------------------------------- a saida para fora da loja
+
+    def _fora_do_alcance_ligado(self) -> bool:
+        config = self.messaging_config
+        if config is None:
+            return False
+        return bool(config.settings_for(CANAL_EMAIL).get("fora_do_alcance"))
+
+    def _gravar_fora_do_alcance(self, valor: bool) -> bool:
+        """Poe a chave no bloco do e-mail e grava. O disco recusa? a memoria volta atras.
+
+        Nao reinicia a barra: quem chama decide quando o novo valor entra em cena, para
+        uma troca de canal nao fechar e abrir o motor duas vezes.
+        """
+        config = self.messaging_config
+        if config is None:
+            return False
+        antes = dict(config.settings_for(CANAL_EMAIL))
+        bloco = dict(antes)
+        bloco["fora_do_alcance"] = bool(valor)
+        config.set_settings(CANAL_EMAIL, bloco)
+        if self._salvar_configuracao_da_barra():
+            return True
+        config.set_settings(CANAL_EMAIL, antes)
+        return False
+
+    def _pergunta_do_fora_do_alcance(self) -> str:
+        return (
+            "Fora de alcance e o que deixa a mensagem sair da rede da loja.\n\n"
+            "Ligado, o pedido vai para o celular por onde ele estiver, passando pela "
+            "caixa de e-mail da loja, e a resposta volta pelo mesmo caminho.\n\n"
+            "Desligado, nada sai pelo e-mail: o celular so recebe quando esta na rede da "
+            "loja. Ligar agora?"
+        )
+
+    def _on_fora_do_alcance(self) -> None:
+        """A caneta na tela. Ligar pede um sim; desligar nunca pede."""
+        variavel = getattr(self, "msg_alcance_var", None)
+        if variavel is None:
+            return
+        desejado = bool(variavel.get())
+        if desejado == self._fora_do_alcance_ligado():
+            return
+        if desejado and not messagebox.askyesno(
+            "Liga fora de alcance", self._pergunta_do_fora_do_alcance(), parent=self.root
+        ):
+            self._refresh_messaging_ui()
+            return
+        if not self._gravar_fora_do_alcance(desejado):
+            self._refresh_messaging_ui()
+            return
+        if desejado:
+            self.log_event("Fora de alcance LIGADO: a caixa de e-mail da loja pode levar mensagens para fora.")
+        else:
+            self.log_event("Fora de alcance desligado: nada sai pelo e-mail.")
+        self._reiniciar_a_barra()
+
+    def _oferecer_o_fora_do_alcance(self) -> None:
+        """O lojista acabou de escolher a caixa de e-mail: oferece a chave na hora."""
+        if messagebox.askyesno("Liga fora de alcance", self._pergunta_do_alcance_foro(), parent=self.root):
+            self._gravar_fora_do_alcance(True)
+
+    def _pergunta_do_alcance_foro(self) -> str:
+        return (
+            "A caixa de e-mail da loja so leva uma mensagem ate o celular quando ele esta "
+            "fora da rede da loja se a chave 'Liga fora de alcance' estiver ligada.\n\n"
+            "Ligar agora?"
+        )
+
+    def _refletir_fora_do_alcance(self, config: object) -> None:
+        """A linha embaixo da chave: quem esta parado por causa dela, dito pelo nome."""
+        estado = getattr(self, "msg_alcance_estado", None)
+        if estado is None or config is None:
+            return
+        escolhendo = [
+            origem
+            for origem in _origens_da_barra(config, self._msg_sondas.keys())
+            if config.transport_for(origem) == CANAL_EMAIL
+        ]
+        nomes = ", ".join(_rotulo_origem(origem) for origem in escolhendo)
+        if self._fora_do_alcance_ligado():
+            if escolhendo:
+                estado.set(f"Ligado. {nomes} envia pela caixa de e-mail, por onde o celular estiver.")
+            else:
+                estado.set("Ligado. Nenhum programa escolheu a caixa de e-mail, entao nada sai por ela.")
+            return
+        if escolhendo:
+            estado.set(
+                f"Desligado. {nomes} escolheu a caixa de e-mail e esta parado: nada sai da rede da loja."
+            )
+        else:
+            estado.set("Desligado. Nenhuma mensagem sai da rede da loja pela caixa de e-mail.")
+
     def _on_meio_change(self, origem: str) -> None:
         """A troca do canal de uma origem. O outro programa nao e tocado."""
         config = self.messaging_config
@@ -934,6 +1077,9 @@ class GasparApp:
             config.set_transport(origem, anterior)
             variavel.set(_rotulo_meio(anterior))
             return
+        if nome == CANAL_EMAIL and not self._fora_do_alcance_ligado():
+            # a escolha ja esta no disco: agora e a hora de perguntar pela outra metade
+            self._oferecer_o_fora_do_alcance()
         self.log_event(f"{_rotulo_origem(origem)} passa a enviar por {rotulo}.")
         self._reiniciar_a_barra()
         self._refresh_sms_ui()
@@ -979,6 +1125,42 @@ class GasparApp:
             return False
         return True
 
+    def _linha_de_origem(self, quadro, linha: int, origem: str, rotulos: list[str]) -> int:
+        """Uma linha da barra: quem envia, por onde, e a resposta do canal.
+
+        Devolve a proxima linha livre do quadro, para quem monta varias em sequencia.
+        """
+        ttk.Label(quadro, text=f"{_rotulo_origem(origem)} envia por:").grid(
+            row=linha, column=0, sticky=tk.W, pady=(6, 0)
+        )
+        escolha = tk.StringVar(value=_rotulo_meio(""))
+        combo = ttk.Combobox(quadro, textvariable=escolha, values=rotulos, state="readonly", width=32)
+        combo.grid(row=linha, column=1, sticky=tk.EW, padx=(8, 0), pady=(6, 0))
+        combo.bind("<<ComboboxSelected>>", lambda _evento, o=origem: self._on_meio_change(o))
+        estado = tk.StringVar(value="")
+        ttk.Label(
+            quadro, textvariable=estado, style="Hint.TLabel", wraplength=520, justify=tk.LEFT
+        ).grid(row=linha + 1, column=0, columnspan=2, sticky=tk.W)
+        self.msg_meio_var[origem] = escolha
+        self.msg_status_var[origem] = estado
+        return linha + 2
+
+    def _acrescentar_origens_novas(self, config: object) -> None:
+        """Origem que o arquivo apresentou depois da janela aberta ganha a sua linha."""
+        quadro = getattr(self, "msg_quadro", None)
+        if quadro is None:
+            return
+        novas = [
+            origem
+            for origem in _origens_da_barra(config, self._msg_sondas.keys())
+            if origem not in self.msg_meio_var
+        ]
+        for origem in novas:
+            self.msg_proxima_linha = self._linha_de_origem(
+                quadro, self.msg_proxima_linha, origem, self.msg_rotulos
+            )
+            self.msg_acoes.grid_configure(row=self.msg_proxima_linha)
+
     def _refresh_messaging_ui(self) -> None:
         """As linhas de resposta da barra: o que o arquivo diz e o que o canal informa."""
         if not MESSAGING_AVAILABLE or not hasattr(self, "msg_status_var"):
@@ -989,8 +1171,13 @@ class GasparApp:
                 variavel.set(f"{_rotulo_origem(origem)}: ainda lendo os ajustes da barra.")
             return
         self.msg_enabled_var.set(config.enabled)
+        self._acrescentar_origens_novas(config)
+        alcance = getattr(self, "msg_alcance_var", None)
+        if alcance is not None:
+            alcance.set(self._fora_do_alcance_ligado())
+        self._refletir_fora_do_alcance(config)
         service = self.messaging_service
-        for origem in ORIGENS:
+        for origem in _origens_da_barra(config, self._msg_sondas.keys()):
             nome = config.transport_for(origem)
             escolha = self.msg_meio_var.get(origem)
             if escolha is not None and escolha.get() != _rotulo_meio(nome):
@@ -1020,7 +1207,7 @@ class GasparApp:
         """A linha do ultimo teste de acesso, com a hora para nao virar boato."""
         if not self._msg_sondas:
             return
-        partes = [f"{_rotulo_origem(o)}: {self._msg_sondas[o]}" for o in ORIGENS if o in self._msg_sondas]
+        partes = [f"{_rotulo_origem(o)}: {self._msg_sondas[o]}" for o in sorted(self._msg_sondas)]
         self.msg_verificado_var.set("Ultimo teste de acesso - " + "  |  ".join(partes))
 
     def _on_testar_acesso(self) -> None:
@@ -1031,7 +1218,10 @@ class GasparApp:
                 "Testar acesso", "A barra de mensagens nao esta disponivel neste computador.", parent=self.root
             )
             return
-        escolhas = [(origem, config.transport_for(origem)) for origem in ORIGENS]
+        escolhas = [
+            (origem, config.transport_for(origem))
+            for origem in _origens_da_barra(config, self._msg_sondas.keys())
+        ]
         escolhas = [(origem, nome) for origem, nome in escolhas if nome]
         if not escolhas:
             messagebox.showinfo(
@@ -1282,6 +1472,362 @@ class GasparApp:
         self._close_meios_window()
         self._reiniciar_a_barra()
         self._refresh_sms_ui()
+
+    # ------------------------------------------------------------------- acesso de programa
+
+    def _com_credenciais(self, acao):
+        """Executa 'acao' contra o cofre de credenciais, com a barra ligada ou desligada.
+
+        Ligada, responde o cofre vivo dela. Desligada, a mesma fila abre por alguns
+        instantes so para escrever a credencial e fecha: nenhuma porta de rede se abre
+        para isso, e o arquivo usado e o mesmo que a barra passa a usar quando liga.
+        """
+        service = self.messaging_service
+        if service is not None:
+            return acao(service.credentials)
+        vault = self._cofre_da_barra()
+        if vault is None:
+            return None
+        store = None
+        try:
+            store = MessageStore(data_dir() / MESSAGING_DB_FILENAME, vault)
+            return acao(CredentialVault(store, vault))
+        except OSError as exc:
+            self.log_system(f"A fila da barra nao abriu: {exc}")
+            return None
+        finally:
+            if store is not None:
+                store.close()
+
+    def _origens_de_acesso(self, info: object = None) -> list[str]:
+        """Os produtos da janela: os da barra mais quem ja tem acesso criado no banco.
+
+        A porta aceita qualquer codigo no formato do contrato, entao a tela nao pode
+        listar uma constante: quem tem linha no painel ou linha na fila aparece aqui.
+        """
+        citadas = set(_origens_da_barra(self.messaging_config, self._msg_sondas.keys()))
+        for origem, dados in (info or {}).items():
+            corpo = dados or {}
+            if float(corpo.get("emitida_em") or 0.0) or float(corpo.get("girada_em") or 0.0):
+                citadas.add(str(origem))
+        return sorted(citadas)
+
+    def _abrir_janela_de_acesso(self) -> None:
+        """Janela onde o lojista cria o par de chaves que o programa da loja vai usar."""
+        if not MESSAGING_AVAILABLE or self.messaging_config is None:
+            messagebox.showinfo(
+                "Acesso de programa", "A barra de mensagens nao esta disponivel neste computador.", parent=self.root
+            )
+            return
+        if self._acesso_window is not None and self._acesso_window.winfo_exists():
+            self._acesso_window.deiconify()
+            self._acesso_window.lift()
+            self._acesso_window.focus_force()
+            return
+        window = tk.Toplevel(self.root)
+        window.title("Gaspar - acesso de programa")
+        window.geometry("580x620")
+        window.transient(self.root)
+        window.protocol("WM_DELETE_WINDOW", self._fechar_janela_de_acesso)
+        self._acesso_window = window
+        self._montar_quadro_de_acesso(window)
+
+    def _fechar_janela_de_acesso(self) -> None:
+        """Fecha a janela e esquece as chaves: elas existem so enquanto ela esta aberta."""
+        window, self._acesso_window = self._acesso_window, None
+        self._acesso_corpo = None
+        self._acesso_codigo_var = None
+        self._acesso_estado = None
+        self._acesso_pares = {}
+        self._acesso_linhas = {}
+        if window is not None:
+            try:
+                window.destroy()
+            except tk.TclError:
+                pass
+
+    def _remontar_quadro_de_acesso(self) -> None:
+        window = self._acesso_window
+        if window is None or not window.winfo_exists():
+            return
+        self._montar_quadro_de_acesso(window)
+
+    def _montar_quadro_de_acesso(self, window: tk.Toplevel) -> None:
+        corpo = ttk.Frame(window, padding=12)
+        corpo.pack(fill=tk.BOTH, expand=True)
+        corpo.columnconfigure(0, weight=1)
+        antigo, self._acesso_corpo = self._acesso_corpo, corpo
+        if antigo is not None:
+            try:
+                antigo.destroy()
+            except tk.TclError:
+                pass
+        self._acesso_linhas = {}
+        ttk.Label(
+            corpo,
+            text=(
+                "Estas duas chaves sao o que o programa da loja mostra ao Gaspar.\n"
+                "Elas aparecem uma unica vez, aqui na tela: o Gaspar nao guarda o texto delas."
+            ),
+            style="Hint.TLabel",
+            wraplength=540,
+            justify=tk.LEFT,
+        ).grid(row=0, column=0, sticky=tk.W)
+        info = self._com_credenciais(lambda cofre: cofre.describe())
+        linhas = info or {}
+        linha = 1
+        for origem in self._origens_de_acesso(linhas):
+            self._linha_de_acesso(corpo, linha, origem, linhas)
+            linha += 1
+        self._quadro_de_cadastro(corpo, linha)
+        linha += 1
+        rodape = ttk.Frame(corpo)
+        rodape.grid(row=linha, column=0, sticky=tk.EW, pady=(12, 0))
+        rodape.columnconfigure(0, weight=1)
+        self._acesso_estado = tk.StringVar(value="")
+        ttk.Label(
+            rodape, textvariable=self._acesso_estado, style="Hint.TLabel", wraplength=540, justify=tk.LEFT
+        ).grid(row=0, column=0, sticky=tk.W)
+        ttk.Button(rodape, text="Fechar", command=self._fechar_janela_de_acesso).grid(
+            row=1, column=0, sticky=tk.W, pady=(8, 0)
+        )
+        self._preencher_estado_dos_acessos(info)
+
+    def _linha_de_acesso(self, corpo: ttk.Frame, linha: int, origem: str, info: dict) -> None:
+        """Uma caixa da janela: as duas chaves do produto, criar e revogar."""
+        quadro = ttk.LabelFrame(corpo, text=_rotulo_origem(origem), padding=8)
+        quadro.grid(row=linha, column=0, sticky=tk.EW, pady=(10, 0))
+        quadro.columnconfigure(1, weight=1)
+        campos: dict[str, object] = {}
+        par = self._acesso_pares.get(origem) or {}
+        for indice, chave in enumerate(("token", "secret")):
+            rotulo = "Chave de identificacao" if chave == "token" else "Chave de assinatura"
+            texto = tk.StringVar(value=str(par.get(chave) or ""))
+            entrada = ttk.Entry(quadro, textvariable=texto, show="*", state="readonly")
+            entrada.grid(row=indice, column=1, sticky=tk.EW, padx=(8, 4), pady=2)
+            mostrar = tk.BooleanVar(value=False)
+            ttk.Checkbutton(
+                quadro,
+                text="mostrar",
+                variable=mostrar,
+                command=lambda entrada=entrada, mostrar=mostrar: self._mostrar_chave(entrada, mostrar),
+            ).grid(row=indice, column=2, padx=(0, 6))
+            ttk.Button(
+                quadro, text="Copiar", command=lambda o=origem, k=chave: self._copiar_acesso(o, k)
+            ).grid(row=indice, column=3, pady=2)
+            ttk.Label(quadro, text=rotulo).grid(row=indice, column=0, sticky=tk.W)
+            campos[chave] = {"texto": texto, "entrada": entrada, "mostrar": mostrar}
+        confirmar = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            quadro,
+            text="Vou copiar as duas chaves agora, na hora.",
+            variable=confirmar,
+            command=lambda o=origem: self._liberar_botoes_de_acesso(o),
+        ).grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(6, 0))
+        criar = ttk.Button(quadro, text="Criar acesso", command=lambda o=origem: self._emitir_acesso(o))
+        criar.grid(row=3, column=0, sticky=tk.W, pady=(6, 0))
+        criar.configure(state=tk.DISABLED)
+        dados = info.get(origem) or {}
+        revogar = ttk.Button(quadro, text="Revogar acesso", command=lambda o=origem: self._revogar_acesso(o))
+        revogar.grid(row=3, column=1, columnspan=3, sticky=tk.W, padx=(8, 0), pady=(6, 0))
+        if not float(dados.get("emitida_em") or 0.0) and not float(dados.get("girada_em") or 0.0):
+            revogar.configure(state=tk.DISABLED)
+        campos["confirmar"] = confirmar
+        campos["criar"] = criar
+        campos["revogar"] = revogar
+        self._acesso_linhas[origem] = campos
+
+    def _quadro_de_cadastro(self, corpo: ttk.Frame, linha: int) -> None:
+        """Cadastro de um programa que ainda nao esta na lista do painel."""
+        quadro = ttk.LabelFrame(corpo, text="Programa fora da lista", padding=8)
+        quadro.grid(row=linha, column=0, sticky=tk.EW, pady=(10, 0))
+        quadro.columnconfigure(1, weight=1)
+        ttk.Label(quadro, text="Codigo do programa:").grid(row=0, column=0, sticky=tk.W)
+        self._acesso_codigo_var = tk.StringVar()
+        ttk.Entry(quadro, textvariable=self._acesso_codigo_var, width=16).grid(
+            row=0, column=1, sticky=tk.W, padx=(8, 6)
+        )
+        ttk.Button(quadro, text="Acrescentar", command=self._acrescentar_programa_de_acesso).grid(
+            row=0, column=2
+        )
+        ttk.Label(
+            quadro,
+            text=(
+                "Para um programa que o Gaspar ainda nao conhece: de 2 a 12 caracteres, comeca com "
+                "letra maiuscula e aceita letras maiusculas, digitos ou _ (ex.: LAUDA)."
+            ),
+            style="Hint.TLabel",
+            wraplength=520,
+            justify=tk.LEFT,
+        ).grid(row=1, column=0, columnspan=3, sticky=tk.W, pady=(6, 0))
+
+    def _acrescentar_programa_de_acesso(self) -> None:
+        """Poe um codigo novo na lista da janela e na linha do painel, sem escolher canal.
+
+        A linha do painel e o que falta para o programa conseguir enviar: sem canal
+        escolhido ele so aparece na barra depois de criado, e o arquivo e gravado com
+        o canal vazio. O disco recusando, nada fica na memoria.
+        """
+        variavel = self._acesso_codigo_var
+        config = self.messaging_config
+        if variavel is None or config is None:
+            return
+        bruto = str(variavel.get()).strip()
+        try:
+            origem = validar_origem(bruto)
+        except ValueError:
+            messagebox.showwarning(
+                "Acesso de programa",
+                "Esse codigo nao serve para a barra de mensagens.\n\n"
+                "Use de 2 a 12 caracteres: comece com letra maiuscula e siga com letras "
+                "maiusculas, digitos ou _ (ex.: LAUDA).",
+                parent=self._acesso_window or self.root,
+            )
+            return
+        if origem in self._origens_de_acesso():
+            variavel.set("")
+            self._set_estado_acesso(f"{_rotulo_origem(origem)} ja esta na lista desta janela.")
+            return
+        config.transports.setdefault(origem, "")
+        if not self._salvar_configuracao_da_barra():
+            config.transports.pop(origem, None)
+            self._set_estado_acesso(
+                f"{_rotulo_origem(origem)} nao foi acrescentado: o Gaspar nao conseguiu gravar os ajustes."
+            )
+            return
+        variavel.set("")
+        self.log_event(f"{_rotulo_origem(origem)} acrescentado a lista de programas da barra.")
+        self._refresh_messaging_ui()
+        self._remontar_quadro_de_acesso()
+
+    def _mostrar_chave(self, entrada, mostrar: tk.BooleanVar) -> None:
+        try:
+            entrada.configure(show="" if mostrar.get() else "*")
+        except tk.TclError:
+            pass
+
+    def _set_estado_acesso(self, texto: str) -> None:
+        variavel = self._acesso_estado
+        if variavel is not None:
+            try:
+                variavel.set(texto)
+            except tk.TclError:
+                pass
+
+    def _liberar_botoes_de_acesso(self, origem: str) -> None:
+        """O botao de criar so libera depois de o lojista dizer que vai copiar na hora."""
+        campos = self._acesso_linhas.get(origem)
+        if not campos:
+            return
+        try:
+            campos["criar"].configure(state=tk.NORMAL if campos["confirmar"].get() else tk.DISABLED)
+        except tk.TclError:
+            pass
+
+    def _preencher_estado_dos_acessos(self, info: object = None) -> None:
+        if info is None:
+            info = self._com_credenciais(lambda cofre: cofre.describe())
+        if info is None:
+            self._set_estado_acesso("A barra de mensagens nao esta disponivel neste computador.")
+            return
+        partes = []
+        for origem in self._origens_de_acesso(info):
+            dados = (info or {}).get(origem) or {}
+            quando = float(dados.get("girada_em") or 0.0) or float(dados.get("emitida_em") or 0.0)
+            if quando:
+                hora = datetime.fromtimestamp(quando).strftime("%d/%m/%Y %H:%M")
+                partes.append(f"{_rotulo_origem(origem)}: acesso criado em {hora}.")
+            else:
+                partes.append(f"{_rotulo_origem(origem)}: ainda nao tem acesso criado.")
+        self._set_estado_acesso("\n".join(partes))
+
+    def _emitir_acesso(self, origem: str) -> None:
+        """Pede o par de chaves de verdade a barra e mostra ele na janela, uma unica vez."""
+        campos = self._acesso_linhas.get(origem)
+        if campos is not None and not campos["confirmar"].get():
+            messagebox.showinfo(
+                "Acesso de programa",
+                "Marque primeiro a caixa que diz que voce vai copiar as duas chaves agora.",
+                parent=self._acesso_window or self.root,
+            )
+            return
+        if self._com_credenciais(lambda cofre: cofre.exists(origem)):
+            # Girar tira do ar o programa que ainda usa o par antigo: e decisao do
+            # lojista, nao efeito colateral de um botao.
+            if not messagebox.askyesno(
+                "Acesso de programa",
+                f"{_rotulo_origem(origem)} ja tem um acesso criado.\n\n"
+                "Criar de novo troca as duas chaves: o programa que usa a chave antiga "
+                "para de funcionar ate receber a nova.\n\nCriar um acesso novo mesmo assim?",
+                parent=self._acesso_window or self.root,
+            ):
+                self._set_estado_acesso(
+                    f"{_rotulo_origem(origem)} manteve o acesso que ja existia. Nenhuma chave foi criada."
+                )
+                return
+        resultado = self._com_credenciais(lambda cofre: (cofre.issue(origem), cofre.describe()))
+        if resultado is None or campos is None:
+            self._set_estado_acesso("O acesso nao foi criado: a fila da barra nao abriu.")
+            return
+        credencial, info = resultado
+        self._acesso_pares[origem] = {"token": credencial.token, "secret": credencial.secret}
+        for chave in ("token", "secret"):
+            slot = campos[chave]
+            slot["mostrar"].set(False)
+            slot["entrada"].configure(show="*")
+            slot["texto"].set(self._acesso_pares[origem][chave])
+        campos["confirmar"].set(False)
+        try:
+            campos["criar"].configure(state=tk.DISABLED)
+            campos["revogar"].configure(state=tk.NORMAL)
+        except tk.TclError:
+            pass
+        dados = (info or {}).get(origem) or {}
+        quando = float(dados.get("girada_em") or 0.0) or float(dados.get("emitida_em") or 0.0)
+        hora = datetime.fromtimestamp(quando).strftime("%d/%m/%Y %H:%M") if quando else "agora"
+        self._set_estado_acesso(
+            f"{_rotulo_origem(origem)}: acesso criado em {hora}. Copie as duas chaves agora e feche esta janela."
+        )
+        self.log_event(f"Acesso criado para {_rotulo_origem(origem)}. As chaves aparecem so nesta janela.")
+
+    def _revogar_acesso(self, origem: str) -> None:
+        """Apaga a credencial do programa: o acesso dele para na hora, o canal fica como esta."""
+        if not messagebox.askyesno(
+            "Acesso de programa",
+            f"Revogar tirara {_rotulo_origem(origem)} do ar: as chaves atuais passam a ser recusadas.\n\n"
+            "Revogar agora?",
+            parent=self._acesso_window or self.root,
+        ):
+            return
+        resultado = self._com_credenciais(lambda cofre: cofre.revoke(origem))
+        if resultado is None:
+            self._set_estado_acesso("O acesso nao foi revogado: a fila da barra nao abriu.")
+            return
+        self._acesso_pares.pop(origem, None)
+        self._remontar_quadro_de_acesso()
+        self.log_event(
+            f"Acesso revogado para {_rotulo_origem(origem)}. "
+            "O programa precisa de um acesso novo para voltar a enviar."
+            if resultado
+            else f"{_rotulo_origem(origem)} ja nao tinha acesso criado."
+        )
+
+    def _copiar_acesso(self, origem: str, chave: str) -> None:
+        """Leva a chave escolhida para a area de transferencia; o texto nao e gravado em arquivo."""
+        texto = (self._acesso_pares.get(origem) or {}).get(chave, "")
+        if not texto:
+            self._set_estado_acesso("Nada para copiar ainda: crie o acesso primeiro.")
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(texto)
+        except tk.TclError:
+            self._set_estado_acesso(
+                "A area de transferencia deste computador nao respondeu. Digite a chave no programa."
+            )
+            return
+        rotulo = "de identificacao" if chave == "token" else "de assinatura"
+        self._set_estado_acesso(f"Chave {rotulo} copiada. Cole no programa da loja e feche esta janela depois.")
 
     def _on_sms_enabled(self) -> None:
         if self.sms_config is None:

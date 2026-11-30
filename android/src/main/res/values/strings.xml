@@ -153,6 +153,12 @@
     <!-- Tela do lojista: o que esta pareado -->
     <string name="config_pareado_nenhum">Nenhum computador está ligado a este celular ainda.</string>
     <string name="config_pareado_com">Este celular atende: %1$s</string>
+
+    <!-- Tela do lojista: o sigilo das ordens entre o computador e este celular -->
+    <string name="config_cifra_ok">Sigilo ativo: só o seu computador e este celular leem as ordens.</string>
+    <string name="config_cifra_refazer">Sigilo desligado: a chave deste celular mudou. Refaça o pareamento no computador e digite a senha de novo.</string>
+    <string name="config_cifra_app_mais_novo">Este celular guardou um sigilo escrito por um aplicativo mais novo. Atualize o aplicativo para voltar a ler.</string>
+    <string name="config_cifra_sem_pareamento">Ainda sem sigilo: pareie este celular com o computador.</string>
     <string name="config_mais_opcoes">Mais opções</string>
     <string name="config_menos_opcoes">Menos opções</string>
 

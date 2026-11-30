@@ -18,9 +18,10 @@ você está usando o computador.
 | Versão publicada do Gaspar | **1.7.4** |
 | Aplicativo do celular publicado | **1.7** |
 | Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
-| Licença | **MIT** |
+| Licença | **MIT**, só para o código |
 | Plataformas | **Windows 10/11** e **Linux** |
 | Empresa | **Cara Core Informática** |
+| Titularidade | **Christian Vladimir Uhdre Mulato** e **Cara Core Informática** — marca, mascote, arte e textos com todos os direitos reservados |
 
 ## O que você baixa hoje
 
@@ -284,12 +285,16 @@ versão que não instala nada, basta apagar o arquivo baixado.
 
 ## Licença e créditos
 
-Distribuído sob a licença **MIT**. Consulte [LICENSE](LICENSE).
+O código é distribuído sob a licença **MIT**. Consulte [LICENSE](LICENSE).
+
+A marca **Gaspar**, o desenho do mascote, a identidade visual da casa e os textos
+desta vitrine e desta documentação são propriedade intelectual exclusiva de
+**Christian Vladimir Uhdre Mulato** e da **Cara Core Informática**, com todos os
+direitos reservados, protegidos pela Lei de Software (Lei nº 9.609/1998) e pela
+Lei de Direitos Autorais (Lei nº 9.610/1998). A licença MIT alcança o código; não
+alcança a marca, o logotipo, o desenho do mascote nem os textos.
 
 - **Cara Core Informática**
 - Autor: Christian Vladimir Uhdre Mulato
 - Campo Largo, Paraná - Brasil
 - 2026
-
-A marca, o nome Gaspar e os ativos visuais pertencem à Cara Core Informática. O
-código pode ser reutilizado conforme a licença MIT.

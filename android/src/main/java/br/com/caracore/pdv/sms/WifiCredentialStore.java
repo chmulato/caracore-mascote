@@ -32,6 +32,19 @@ public final class WifiCredentialStore {
     private WifiCredentialStore() {
     }
 
+    /** A cifra desta casa, entregue ao carimbo para ele nomear o que nao abre. */
+    private static final CarimboDeFormato.Cifra CIFRA = new CarimboDeFormato.Cifra() {
+        @Override
+        public String cifrar(String texto) throws Exception {
+            return WifiCredentialStore.cifrar(texto);
+        }
+
+        @Override
+        public String decifrar(String blob) throws Exception {
+            return WifiCredentialStore.decifrar(blob);
+        }
+    };
+
     private static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -83,9 +96,16 @@ public final class WifiCredentialStore {
             return false;
         }
         try {
+            String rede = cifrar(ssid.trim());
+            String secredo = cifrar(senha);
+            String sonda = CarimboDeFormato.selar(CIFRA);
             prefs(context).edit()
-                    .putString(KEY_SSID, cifrar(ssid.trim()))
-                    .putString(KEY_SENHA, cifrar(senha))
+                    .putString(KEY_SSID, rede)
+                    .putString(KEY_SENHA, secredo)
+                    .putString(CarimboDeFormato.chaveCarimbo(KEY_SSID), CarimboDeFormato.NOSSO)
+                    .putString(CarimboDeFormato.chaveCarimbo(KEY_SENHA), CarimboDeFormato.NOSSO)
+                    .putString(CarimboDeFormato.chaveSonda(KEY_SSID), sonda)
+                    .putString(CarimboDeFormato.chaveSonda(KEY_SENHA), sonda)
                     .apply();
             return true;
         } catch (Exception e) {
@@ -95,33 +115,48 @@ public final class WifiCredentialStore {
     }
 
     public static boolean temRede(Context context) {
-        return prefs(context).getString(KEY_SSID, null) != null;
+        return estado(context, KEY_SSID) == CarimboDeFormato.Estado.ABRE;
     }
 
     /** Nome da rede guardada; não é segredo e pode ser mostrado no painel. */
     public static String ssid(Context context) {
-        String enc = prefs(context).getString(KEY_SSID, null);
-        if (enc == null) return null;
-        try {
-            return decifrar(enc);
-        } catch (Exception e) {
-            return null;
-        }
+        return abrir(context, KEY_SSID).texto;
     }
 
     public static boolean temSenha(Context context) {
-        return prefs(context).getString(KEY_SENHA, null) != null;
+        return estado(context, KEY_SENHA) == CarimboDeFormato.Estado.ABRE;
+    }
+
+    /**
+     * O que a senha guardada desta rede esta dizendo: nada, aberta, chave trocada,
+     * conteudo danificado ou gravada por um app mais novo. A tela usa isto para nao
+     * deixar o envio sair em claro sem que o lojista veja.
+     */
+    public static CarimboDeFormato.Estado estadoSenha(Context context) {
+        return estado(context, KEY_SENHA);
     }
 
     /** Só devolve a senha com autorização explícita da tela. */
     public static String senha(Context context, boolean autorizado) {
         if (!autorizado) return null;
-        String enc = prefs(context).getString(KEY_SENHA, null);
-        if (enc == null) return null;
-        try {
-            return decifrar(enc);
-        } catch (Exception e) {
-            return null;
+        return abrir(context, KEY_SENHA).texto;
+    }
+
+    private static CarimboDeFormato.Estado estado(Context context, String chave) {
+        return abrir(context, chave).estado;
+    }
+
+    /** Abre o que esta guardado e, quando nao abre, nomeia o motivo sem tocar no conteudo. */
+    private static CarimboDeFormato.Abertura abrir(Context context, String chave) {
+        SharedPreferences saved = prefs(context);
+        CarimboDeFormato.Abertura tentativa = CarimboDeFormato.tentar(
+                saved.getString(chave, null),
+                saved.getString(CarimboDeFormato.chaveCarimbo(chave), null),
+                saved.getString(CarimboDeFormato.chaveSonda(chave), null),
+                CIFRA);
+        if (!tentativa.abriu() && tentativa.estado != CarimboDeFormato.Estado.NENHUM) {
+            PdvSmsLogger.i("WifiStore", "rede indisponivel: " + tentativa.estado);
         }
+        return tentativa;
     }
 }

@@ -508,7 +508,9 @@ A prova são os 12 casos de `tests/test_messaging_convivencia.py` (motor desliga
 
 ## Motor de mensageria 2.0
 
-A Fase Alpha do Gaspar 2.0 está no repositório como `gaspar/messaging/`: uma fila SQLite única em que cada pedido leva a `origem` (`PDV` ou `HUB`), com credenciais, cotas e trilha de eventos separados por origem, API local assinada em `127.0.0.1:8767` e a interface `SmsTransportDriver`, que devolve `aceito`, `recusado`, `incerto` ou `indisponivel`. O motor ainda não está ligado ao painel: o `messaging.json` de fábrica é desligado (`enabled: false` — se re-derivou em 28/11/2026 que isso é default do código, não arquivo escrito; ver a nota no fim deste parágrafo) e nenhum outro módulo do mascote importa o pacote. O que o lojista usa continua sendo a ponte de SMS da 1.7. **Corrigido em 21/11/2026 (Onda B6-A):** o `gaspar/app.py` passou a importar o pacote (dentro do mesmo `try` que protege a ponte de SMS, então pacote ausente ou quebrado só desliga a peça) e o `messaging.json` passou a escolher o motorista de cada origem. A frase continua valendo no que importa para o balcão: `enabled: false` é o padrão de fábrica, com o motor desligado nenhuma porta abre e nenhum motorista se monta, e o que o lojista usa hoje continua sendo a ponte da 1.7. O detalhe do ligamento está em «Ligamento por arquivo e convivência com a 1.7» abaixo. **Re-derivado em 28/11/2026 pela medição da bancada (#171), com perfil limpo em pasta de passagem:** duas palavras deste parágrafo estavam vencidas. Num perfil limpo o `messaging.json` **não nasce** — o desligado é o default do código (`gaspar/messaging/config.py:79`, na pasta resolvida em `gaspar/paths.py:28`) —, e o arquivo só passa a existir quando alguém o grava. E «nada de arquivo de estado nasce» não sobreviveu à medição: abrir o serviço já cria `messaging-vault.key` e `messaging.db` (com `-shm`/`-wal`), com a barra desligada e antes de qualquer `start()` (`gaspar/messaging/service.py:46-49`). O que o motor desligado não toca continua sendo o resto: nenhuma caixa postal é lida, nenhum celular é procurado e nenhuma das portas 49998/49999/8766/8767 aparece no censo do sistema.
+A Fase Alpha do Gaspar 2.0 está no repositório como `gaspar/messaging/`: uma fila SQLite única em que cada pedido leva a `origem` (de 2026-11-29 em diante, qualquer código no formato do contrato — `PDV`, `HUB`, `INK`, `CSO` são os apelidos que a tela já conhece, não a lista do que o motor aceita), com credenciais, cotas e trilha de eventos separados por origem, API local assinada em `127.0.0.1:8767` e a interface `SmsTransportDriver`, que devolve `aceito`, `recusado`, `incerto` ou `indisponivel`. O motor ainda não está ligado ao painel: o `messaging.json` de fábrica é desligado (`enabled: false` — se re-derivou em 28/11/2026 que isso é default do código, não arquivo escrito; ver a nota no fim deste parágrafo) e nenhum outro módulo do mascote importa o pacote. O que o lojista usa continua sendo a ponte de SMS da 1.7. **Corrigido em 21/11/2026 (Onda B6-A):** o `gaspar/app.py` passou a importar o pacote (dentro do mesmo `try` que protege a ponte de SMS, então pacote ausente ou quebrado só desliga a peça) e o `messaging.json` passou a escolher o motorista de cada origem. A frase continua valendo no que importa para o balcão: `enabled: false` é o padrão de fábrica, com o motor desligado nenhuma porta abre e nenhum motorista se monta, e o que o lojista usa hoje continua sendo a ponte da 1.7. O detalhe do ligamento está em «Ligamento por arquivo e convivência com a 1.7» abaixo. **Re-derivado em 28/11/2026 pela medição da bancada (#171), com perfil limpo em pasta de passagem:** duas palavras deste parágrafo estavam vencidas. Num perfil limpo o `messaging.json` **não nasce** — o desligado é o default do código (`gaspar/messaging/config.py:79`, na pasta resolvida em `gaspar/paths.py:28`) —, e o arquivo só passa a existir quando alguém o grava. E «nada de arquivo de estado nasce» não sobreviveu à medição: abrir o serviço já cria `messaging-vault.key` e `messaging.db` (com `-shm`/`-wal`), com a barra desligada e antes de qualquer `start()` (`gaspar/messaging/service.py:46-49`). O que o motor desligado não toca continua sendo o resto: nenhuma caixa postal é lida, nenhum celular é procurado e nenhuma das portas 49998/49999/8766/8767 aparece no censo do sistema.
+
+**Porta única: vocabulário de origem aberto e a migração `user_version` 1 → 2, gravado em 2026-11-29.** A barra deixa de conhecer o balcão por lista fixa e passa a conhecê-lo por formato. `gaspar/messaging/model.py` tem `validar_origem()`, que canoniza (`strip().upper()`) e exige `^[A-Z][A-Z0-9_]{1,11}$` — código fora disso derruba o pedido com `origem invalida: use 2 a 12 caracteres (comece com letra maiuscula; letras, digitos ou _)`, em vez de somar mais uma linha na tela. `ORIGENS_CONHECIDAS` (`PDV`, `HUB`, `INK`, `CSO`) virou o que o nome diz: a lista de apelidos que a barra mostra, não o conjunto do que o motor aceita. O que estava preso à lista antiga foi aberto junto: `config.py` grava `transports` lidos do arquivo (uma origem nova ligada por arquivo entra sem editar código), `service.bind_transports` e `app._origens_da_barra` trabalham sobre a união do conhecido com o citado, e `dispatcher.run_once` percorre o banco (`store.origens_pendentes()`) em vez de percorrer a lista do código — origem sem pedido esperando não gasta checagem de meio. A fila foi o único lugar com trava de dados: o `CHECK (origem IN ('PDV','HUB'))` saiu do `_SCHEMA` novo e `store.migrar()` reconstrói a tabela `messages` num banco que já existe, guiado por `PRAGMA user_version` (a casa nunca lia essa variável; ela passa a ser o carimbo). A migração é idempotente e mede antes de tocar: `user_version >= 2` → não faz nada; tabela ainda não criada → não faz nada; sem a trava de origem → não reescreve; coluna que a casa conhece ausente → `StorageError` e nada é derrubado. Quando reconstrói, copia as 17 colunas nominais para `messages__v2`, **confere a contagem antes de derrubar a antiga** (diferença → descarta o temporário, levanta erro e a fila velha fica inteira), renomeia e recria os três índices; o construtor grava `PRAGMA user_version=2`. Prova: `tests/test_messaging_store.py` (banco v1 real, com texto cifrado de verdade, reaberto pelo código novo — linhas, `id`, conteúdo legível, índices e carimbo conferidos; reabertura não muda nada) e `tests/test_messaging_transport.py` (uma rodada bombeia origem que só existe no arquivo). A retrocompatibilidade é o ponto: nenhum balcão perde pedido, e o `usb_modem` continua fora.
 
 A auditoria da Fase Alpha (PR #6) registrou seis requisitos obrigatórios para abrir a Fase Beta. Eles valem como item de partida, e a coluna da prova é o que fecha cada um. Gravado em 2026-11-20.
 
@@ -573,6 +575,68 @@ Quando esta seção foi escrita (Onda B4) o canal era código vivo mas não inst
 
 **Também entrou na lista de empacotamento (D6):** `gaspar.messaging.transports.android_lan` nos dois specs, que passam de 14 para 15 módulos listados.
 
+### Emoji, payload enxuto e o que pode ficar no registro — onda de 29/11/2026
+
+Gravado em 2026-11-29. A pergunta da onda cabe numa frase do balcão: **o lojista pode escrever emoji na mensagem?** Pode, até 480, e nada do protocolo quebra — isso foi medido antes de mexer em qualquer arquivo (sonda em `.auditoria/emoji-480-29-11/sonda.py`). O que se mudou depois foi o que a medição achou de verdade: duas saídas por onde a frase de um servidor de e-mail podia levar um segredo para a tela, e o estouro cru de um emoji escrito pela metade.
+
+**A régua é a mesma nos três pontos, e ela conta caractere, não byte nem unidade UTF-16.** `MAX_TEXTO = 480` (`gaspar/messaging/model.py:54`) é comparado com `len(text)` (`model.py:98`), que em Python conta **code points**; a ponte 1.x faz o mesmo (`gaspar/sms/bridge.py:67`, `len(text) > 480`); e o corte na leitura do e-mail (`transports/smtp_email.py:763`) é fatia de string, portanto também por caractere. Medido com um emoji astral (😄): 1 caractere, 2 unidades UTF-16, 4 bytes UTF-8. Com uma família escrita com ZWJ (👨‍👩‍👧): 5 caracteres, 8 unidades UTF-16, 18 bytes. Consequência prática: 480 emojis de verdade passam (são 960 unidades UTF-16 e 1.920 bytes — quem medisse por qualquer outra régua recusaria uma mensagem que o Gaspar aceita), e o 481º é recusado com a frase que nomeia o número (`mensagem longa demais (maximo 480 caracteres)`). **A assimetria com as duas pontas Java é real e continua sendo decisão do dono:** `GasparFilaService.textoValido` no PDV (`pdv-apps/src/main/java/br/com/caracore/pdv/integration/gaspar/GasparFilaService.java:138`) e `SmsDispatch` no aplicativo (`android/src/main/java/br/com/caracore/pdv/sms/SmsDispatch.java:13`, comparado em `:100`) medem `String.length()`, que é UTF-16 — os dois são **mais duros** que o Gaspar com emoji (480 emojis = 960 unidades > 480). O que passa na barra passa nos dois; o contrário não. Nadar contra isso exigiria mover um pin do contrato; o que se fez aqui foi deixar a diferença medida, nomeada e na fila de polimento como **L3**.
+
+**Re-derivado em 29/11/2026: o celular também recusa, e a recusa volta escrita.** A tela do aplicativo tem barra própria (`SendSmsActivity.java:47`, «Mensagem acima de 480 caracteres») e o motorista devolve o que o celular respondeu: `_classificar` (`gaspar/messaging/transports/android_lan.py:470`) transforma o campo `error` do ack em `rejected(erro[:200])`, que vira o `motivo` da fila. Consequência prática, no sentido honesto: um texto de 241 a 480 emojis **não é truncado em lugar nenhum** — ele morre no PDV antes de sair, ou morre no celular e volta como recusa lida. Truncamento silencioso existe num único ponto do produto: a tesoura de 480 na **leitura** do e-mail, declarada acima.
+
+**Quatro frases para o mesmo número, medidas uma por uma.** `mensagem longa demais (maximo 480 caracteres)` na porta 2.0 (`gaspar/messaging/model.py:99`); `mensagem acima de 480 caracteres` na ponte 1.x (`gaspar/sms/bridge.py:68`) e **a mesma frase** no despachante do app (`SmsDispatch.java:24`); `Mensagem acima de 480 caracteres` na tela do app (`SendSmsActivity.java:47`, maiúscula diferente); e `O aviso não foi guardado: o texto do aviso tem N caracteres e o Gaspar aceita no máximo 480. Encurte e mande de novo.` no PDV (`GasparFilaService.java:139`). Não se mexe nisso nesta onda — é cara e não muda o teto — mas fica gravado para o suporte: **a mesma reclamação chega ao balcão com quatro redações**, então a ajuda tem de apontar o número (480) e não a frase.
+
+
+**O emoji não vai cru para a internet.** No caminho de e-mail, o corpo é o envelope AES-256-GCM em base64 de uma linha só — ASCII puro por construção — e o assunto é `GASPAR <ORIGEM> <id do pedido>`. Medido **com o construtor do próprio produto** (`_corpo_do_pedido` → `selar_envelope` → `_mensagem().as_bytes()`) num pedido de 480 emojis: envelope de 2.792 bytes, recado inteiro de **3.087 bytes** na fita, `isascii()` verdadeiro, assunto `GASPAR PDV <id>` — e nem o número do cliente nem o texto aparecem em nenhum byte. No caminho do celular, o quadro é `_quadro()` do motorista: **2.065 bytes** com o texto inline (sem envelope) e **2.936 bytes** com o envelope ponta a ponta, contra um `MAX_FRAME` de 65.536 — folga de mais de 62 mil bytes. Os dois números oscilam alguns bytes a cada passada (carimbo de tempo, nonce da cifra); o que não oscila é a ordem de grandeza. **Correção declarada:** esta seção dizia 3.145 bytes no e-mail e 1.960 bytes no celular; os dois eram de uma sonda que montava o JSON e o MIME à mão, sem chamar `_mensagem`/`_quadro` — os valores acima são os que o produto produz. No `gaspar/sms/audit.py` nada muda: a trilha continua com a lista nominal de campos, o conteúdo proibido continua proibido e todo valor escrito é truncado a 64.
+
+**O corte de leitura não parte emoji no meio.** Como a régua é por caractere, a tesoura só cai entre caracteres: 700 emojis viram exatamente os 480 primeiros, ainda encodáveis em UTF-8. O caso feio — a barra caindo dentro de uma família ligada por ZWJ — foi escrito como teste: sai texto válido de 480 caracteres com um glifo incompleto no fim, nunca estouro. É limitação declarada de exibição, não de protocolo.
+
+**Achado e corrigido: emoji partido ao meio estourava cru.** Um sobrogate solto (o que um JSON escrito com `\ud83d` devolve) passava pela porta e estourava em `selar_envelope` com `UnicodeEncodeError`; o texto do estouro — `surrogates not allowed`, com o pedaço do emoji dentro — era o que ia para o motivo da fila e para o log. Agora o e-mail recusa com a **mesma frase** do canal do celular (`a mensagem tem caracteres que o celular nao aceita`, `transports/smtp_email.py:557`), o motivo sai em ASCII e nada meio-emoji sai pela caixa. Provado por teste e por mutação (trocar a frase ou deixar o estouro voltar acende dois casos). **O que não mudou de propósito:** a porta (`normalizar_texto`, `model.py:98`) continua aceitando o sobrogate solto — a régua dela é o tamanho, e o caractere impreenchível só é barrado na saída, com motivo limpo e sem rastro. Fechar a porta mexe nos pins `model.py`/`local_api.py` do contrato do PDV, então é **decisão do dono**: entrou na fila de polimento como **L1**.
+
+**Achado e corrigido: o servidor podia ecoar a senha de app no motivo.** `smtplib` e `imaplib` colocam a resposta do servidor no texto da exceção, e alguns servidores devolvem no erro o que receberam na autenticação. Esse texto era escrito cru em `ultimo_erro` → `health()` → painel, e no motivo do `recusado`/`incerto` que vai para a fila e para o log. Entrou um dono único para isso: `_razao()` (`transports/smtp_email.py:522`), aplicado em `submit`, `testar_acesso`, `_sondar_leitura` e `poll_inbound`. Ela tira os dois valores selados, a senha como foi digitada **e** a senha em base64, troca por `***`, escapa o que não tem como virar UTF-8 e corta a 200. Prova: dublês que respondem com a sentinela da senha no login, na recusa, no meio da entrega e na leitura — a senha não aparece em `motivo`, `ultimo_erro`, `health().reason`, `describe()` nem na sonda de acesso (mutação que desliga a faxina acende três casos).
+
+**A borda do registro fora do e-mail, medida arquivo por arquivo.** O log do app é `gaspar/eventlog.py`: linha `AAAA-MM-DD HH:MM:SS - rotulo: mensagem` (`:28`), arquivo com teto de 1.000.000 bytes (`MAX_BYTES`, `:9`) que roda para `.txt.1` em `:47` — não é poço sem fundo. A ponte 1.x nunca escreve número nem texto: as oito linhas de log do arquivo passam por `_label(job)` (`gaspar/sms/bridge.py:322`), que devolve `recipient_tag[:8] or job.id[:8]` — carimbo opaco de 8, não o destino (`:164`, `:177`, `:336`, `:367`, `:393`, `:427`, `:439`, `:452`). No pacote da fila 2.0 não existe um `print(` sequer (varrido `gaspar/messaging/`: zero ocorrências), e no aplicativo nenhuma chamada `Log.d/v/i/w/e` leva senha, token, segredo ou corpo da mensagem (varrido `android/src/main/java`: zero). O que **pode** carregar texto de fora para a tela são três pontos, e eles ficam registrados como **L4**: o motor grava `str(exc)[:120]` na barra (`gaspar/messaging/dispatcher.py:85`), `str(exc)[:64]` no campo `reference` do pedido (`:102`) e `str(exc)[:200]` na health (`:112`); o motorista do celular escreve a fala da rede no motivo (`android_lan.py:448`, `[:80]`) e na sonda de acesso (`:310`, `[:60]`); `_classificar` escreve o `error` do celular (`:470`, `[:200]`). Nenhum caminho do produto coloca segredo numa exceção de soquete ou num ack — a faxina do e-mail é a única que trata credencial porque a única credencial que sai do computador é a de e-mail —, mas **o motor não conhece os segredos de ninguém**: quem trata é o motorista. A escolha de centralizar ou não isso fica com o dono.
+
+**A prova que faltava: a fila de verdade, não o motorista sozinho.** Sondado em `.auditoria/emoji-480-29-11/` com `MessageStore` real, `Dispatcher` real e um servidor de mentirinha que devolve a senha no erro: a linha do pedido, o rastro (`events.motivo`), o `motivo` que a API devolve ao produto (`Message.to_public_dict`) e a frase da barra saem sem a senha crua, sem a senha em base64 e sem os dois valores selados; o arquivo `messaging.db` (e o `-wal`) não contém a senha, **nem o número do cliente, nem o texto do recado** — os dois continuam selados no cofre da fila, e o diagnóstico («credencial») continua legível no disco. O achado da sonda não foi um vazamento: foi que essa cadeia inteira **não tinha teste**. Entrou como grupo novo `FilaNaoGuardaSegredoTeste` (`tests/test_messaging_email.py:1232`), quatro casos: recusa que ecoa a senha, dúvida no meio da entrega, o arquivo da fila limpo, e o recado com emoji que volta inteiro do selo (480 emojis passam por `enqueue` → cofre → fila → motorista sem perder peça). Mutação que esvazia o `_razao()` (lista de segredos trocada por lista vazia) acende **3 dos 4** — o quarto é o do emoji, que não depende da faxina, e por isso continua verde. Arquivo restaurado byte por byte e conferido com `cmp`.
+
+**Como a ponte trata o que já foi lido — e o que ela deliberadamente não faz.** A leitura é sempre `SELECT` + `UID SEARCH` + `UID FETCH (BODY.PEEK[])` + `LOGOUT` (`smtp_email.py:847`). `BODY.PEEK[]` é o verbo que **não** marca como lido no servidor, e não existe um único `STORE`, `COPY`, `MOVE`, `APPEND` ou `EXPUNGE` em `gaspar/` (varrido por grep: zero ocorrências). Consequência honesta, escrita sem maquiagem: **a caixa postal do balcão acumula** — os recados ficam lá com a marca de não-lidos, porque a prova do que o celular respondeu continua disponível e o programa do lojista não mexe nos dados dele. O que a ponte guarda para não reler é pouco e tem teto: o cursor de UID, 400 carimbos de `Message-ID` (`LIMITE_LIDOS`, `smtp_email.py:88`) e 200 recibos (`LIMITE_RECIBOS`, `:89`); o carimbo mais antigo sai da lista e, se um recado velhíssimo aparecer de novo, ele pode ser lido duas vezes — o teto é o preço de não crescer para sempre. O arquivo de estado guarda só o carimbo opaco: número do cliente, endereço do celular e endereço da loja não entram (teste que abre o JSON gravado e procura os três).
+**Alavanca que não existe hoje, e por quê:** um botão opcional "mover para *Lido*/arquivo depois de conferir o carimbo" manteria a caixa limpa no provedor, mas escreve na caixa do operador e não tem como ser medido sem a caixa Gmail real da bancada #171. Virou a linha **L2** da fila de polimento, com nome de decisão do dono, não como item já feito.
+
+**Prova desta onda.** `tests/test_messaging_email.py` foi de **63 casos no tronco para 91 na árvore**: 20 são desta onda — 16 no grupo `EmojiEProtecaoTeste` (`tests/test_messaging_email.py:1004`) e 4 no grupo novo `FilaNaoGuardaSegredoTeste` (`:1232`) —, e os 8 restantes vieram da onda da chave horas antes (5 em `ForaDeAlcanceTeste`, 2 realocados em `ZeroConexaoTeste`, 1 em `EnvioTeste`) — contagem medida por `grep -c "    def test_"` no blob do tronco contra a árvore, classe por classe. Os 20 novos cobrem: a barra por code point (480 passa, 481 recusa, família conta por peça), a fita ASCII sem número nem texto, os oito porteiros do payload, o corte que não quebra UTF-8, a recusa do meio emoji com a frase par do celular, os três ecos de senha, a caixa que nunca recebe verbo de mudança, e a fila real que grava motivo limpo e arquivo sem dado pessoal. Os dublês ganharam guarda: `ServidorIMAP` agora nomeia o verbo (`store`, `expunge`, `copy`, `move`, `delete`) em vez de estourar com `AttributeError`, grava o item pedido no FETCH e o `ServidorPOP3` recusa `dele`. Sonda de mutação em `.auditoria/emoji-480-29-11/mutantes.py`: **8/8 vermelhas** (faxina do motivo desligada, meio emoji estourando, corte passando da barra, assunto carregando o texto, porteiro de dado pessoal a mais, teto de lidos removido, `expunge()` na leitura, barra da porta em 481), cada uma restaurada por byte e conferida.
+
+**Gate medido no recongelado (29/11 às 08:03Z).** Os 24 arquivos do lote foram congelados por SHA-256 e a régua rodou nessa árvore: `Ran 823 tests in 188,111 s`, `OK (skipped=1)`, `EXITCODE_TESTS=0`; o `coverage report --fail-under=70` fechou em `TOTAL 7732 1203 84%` com `EXITCODE_COVERAGE=0`. Zero `WinError 10053` no log da passada. O pacote `gaspar/messaging` está em **2.672 sentenças / 153 de fora = 94%**; `smtp_email.py` em 560/47 = 92% e `model.py` em 127/3 = 98%. A contagem bate com a previsão da onda: 819 + os 4 casos novos da fila = **823**. Duas ressalvas declaradas: **(a)** o placar de 819, medido às 07:46, foi vencido pela própria onda (a árvore mudou depois dele) e não vale como prova; **(b)** estes números são gravados dentro deste `tecnico.md`, que é um dos 24 congelados — a soma deste arquivo muda depois do gate, os outros 23 permanecem byte a byte iguais ao congelado, e nenhum teste lê este manual (`tests/test_isolamento.py` e `tests/test_padroes_desligados.py` só citam o caminho em mensagem de asserção), então o placar continua sendo o da árvore de código que foi testada.
+
+**Do lado do PDV (29/11, mesmo dia).** O contrato congelado foi realinhado com a árvore real do Gaspar e a prova fechou nos dois instrumentos: `scripts/contratos/verificar_contrato_gaspar.py` devolve **40 OK, 2 avisos, 0 falhas** (os dois avisos são os de sempre — a sujeira declarada dos quatro pinos e a docstring do `signing.py`), e a trava Java `GasparContratoOficialTest` roda **9 testes com 0 falhas, 0 erros** (`BUILD SUCCESS` em 1:03 com `-am`, `target 25`; a estação precisa de `JAVA_HOME` no JDK 25 porque o JDK padrão é o 21 e o build morre em `invalid target release: 25`). O que mudou no contrato: o `README.md` ganhou o parágrafo que diz que o **480 é o mesmo número com duas réguas** (code point na barra, unidade UTF-16 no PDV e no aplicativo); o `procedencia.json` ganhou o bloco datado `reconferencia_2026_11_29_onda_emoji` e a lista `arquivos_sujos_medidos_2026_11_29` com os **24** arquivos do lote; o `GasparContratoOficialTest.java` ganhou `reconferenciaDaOndaDo480()`, que exige que o bloco nomeie os arquivos, a unidade de contagem e a saída do cliente; e o `SHA256SUMS` teve regravadas as duas linhas que mudaram (README e procedência), em LF como o blob do repositório. Duas honestidades registradas: **(a)** `arquivos_sujo_no_gaspar` **continua sendo só dos pinos (4)** — a trava Java amarra essa lista aos pinos marcados `alterado_na_arvore` e aos `pins_intactos_na_arvore`, então a sujeira inteira do lote entrou como campo novo e nomeado, não no lugar do existente; **(b)** a primeira versão do bloco dizia «oito arquivos de tests/», número que eu não tinha medido — foi corrigido no mesmo dia para os **três** arquivos que de fato mudaram de bytes depois do congelado das 07:17 (`transports/smtp_email.py`, `tests/test_messaging_email.py`, este manual). Nenhum pino se moveu, nenhuma recusa foi remedida por sonda, e o **L3 continua aberto**: o contrato agora mede e nomeia a diferença de régua, a escolha de quem aperta é do dono.
+
+### Rodamapa de configuração: o que uma versão mais nova não apaga — onda de 29/11/2026
+
+Gravado em 2026-11-29. A pergunta da onda: **se o balcão instalar a 2.0 e depois voltar para a versão anterior, o arquivo de ajuste sobrevive?** A medição respondeu que não — e respondeu antes de qualquer mudança. Os três carregadores de preferência faziam a mesma coisa: liam o JSON, copiavam para o objeto **só o que a lista de campos da própria versão conhece** e, ao regravar, escreviam essa lista (`gaspar/config.py:62`, `gaspar/sms/config.py:199-218`, `gaspar/messaging/config.py:239-242`). Uma chave escrita por uma versão mais nova — ou por alguém à mão — era lida, ignorada e **excluída do arquivo** na primeira gravação. Na ponte de SMS era pior que um esquecimento: `load_config()` termina em `config.save(target)` (`gaspar/sms/config.py:266-267`), então o simples abrir do programa reescrevia `sms_config.json` sem o que não constava da lista. Efeito prático no rollback: o primeiro campo novo que a 2.x acrescentar a um desses arquivos é apagado pela versão antiga na primeira inicialização dela, sem aviso e sem rastro — e o usuário não tem como saber que perdeu um ajuste.
+
+**O que mudou.** Cada um dos três objetos ganhou um bolso chamado `desconhecidas` (`gaspar/config.py:41`, `gaspar/sms/config.py:74`, `gaspar/messaging/config.py:98`) que guarda o que a versão não conhece e devolve igual ao regravar. A mesclagem é `{**extras, **conhecidos}` — **o campo conhecido sempre vence** uma chave de mesmo nome, para um arquivo torto não conseguir trocar um valor do programa por fora. `to_dict()` da barra continua puro (não injeta o bolso no contrato), o bolso nunca vai para o arquivo como chave literal e um arquivo que não tem nada de estranho continua saindo byte a byte como saía antes. Nenhum campo antigo foi removido, renomeado ou reordenado; nenhuma chave existente deixou de ser lida.
+
+**Prova, do vermelho ao verde.** Cartilha nova: `tests/test_preserva_chaves_alheias.py`, **11 casos** em três grupos (um por arquivo). Contra o código **sem** a mudança: `Ran 11 tests in 0,220 s` / `FAILED (errors=5)`, e os cinco erros são a mesma coisa — `KeyError: 'ajuste_de_versao_futura'` no `json.loads` do arquivo regravado (log em `.auditoria/rodamap-29-11/vermelho.log`): a chave alheia foi destruída, exatamente como a auditoria previa. Contra o código corrigido: `Ran 11 tests in 0,185 s` / `OK` (`verde-cartilha.log`). Os casos cobrem também o que não pode quebrar: arquivo limpo não ganha a chave nova; regravar duas vezes dá o mesmo byte; campo conhecido vence a chave de mesmo nome; arquivo torto continua caindo no padrão desligado; o `load_config()` da ponte — que é o que regrava sozinho — preserva; e os blocos de motorista (`transports`, `transport_settings`) voltam inteiros.
+
+**Gate da casa na árvore desta onda.** `Ran 834 tests in 302,616 s`, `OK (skipped=1)`, `GATE_EXITCODE=0`; `coverage report --fail-under=70` fechou `TOTAL 7743 1203 84%` com `COV_EXITCODE=0` (log `.auditoria/rodamap-29-11/gate-pos-correcao.log`). A conta fecha: 823 da onda anterior + os 11 novos = **834**. Cobertura dos três arquivos tocados: `gaspar/config.py` **99%**, `gaspar/messaging/config.py` **95%**, `gaspar/sms/config.py` **91%**. Zero `WinError 10053`. Duas declarações: **(a)** os 302 s **não são comparáveis** aos 188 s da onda anterior — duas varreduras no repositório do PDV rodaram em paralelo e comeram disco; contagem e placar são de outra régua que o tempo; **(b)** o `1203` de sentenças fora é o valor mais frequente de um sorteio sem semente em `gaspar/presence.py:186` — medidas 53 passadas do pacote, a faixa é **1203 (61,5%) / 1206 (18,3%) / 1207 (20,3%)**, então ±4 é ruído do instrumento, não do produto; ligar a semente ou dublar o sorteio é decisão do dono.
+
+**O que deliberadamente não se mexeu nesta onda.** `messaging.db` continua em `SCHEMA_VERSION = 2` com o `CHECK` de origem fora do `_CREATE_TABLES` (`gaspar/messaging/store.py:115`, `:198`): rebaixar o arquivo para a 1ª leitura é suportado porque as colunas novas têm valor padrão e os seletores usam `SELECT *` com índice por nome (`_row_to_message`, `:137`), e uma fila com coluna que a versão não conhece **recusa** em vez de adivinhar (`StorageError("fila com colunas desconhecidas")`, `:223`). O rotulador da fila já foi regravado uma vez, de `tag-v1` para `gaspar-messaging-tag-v2` (`vault.py:42`), e o `tag-v1` **nunca saiu do banco de desenvolvimento** — a primeira etiqueta do pacote da 2.0 ainda não existe —, então não há instalado que rebaixar. `bridge-smtp.state` criado com a ponte desligada (**A2**) e o `host = "0.0.0.0"` da ponte 1.x (`gaspar/sms/server.py:35`, nunca passado por ninguém: `gaspar/app.py:747`/`:808` constroem o servidor sem endereço) ficam como estão: a barra 2.0 é loopback por construção (`gaspar/messaging/config.py:101-105`) e a 1.x precisa da rede local para ver o celular, então **A1 é decisão do dono**, não ajuste de código. No aplicativo Android nada foi tocado — as mudanças da 2.0 do celular moram na branch do PR #21, noutra estação de trabalho, e o aparelho físico da bancada #171 não está ligado; o diagnóstico e o plano exato estão na seção acima e na fila.
+
+**Colisão declarada: esta onda moveu um pino do contrato do PDV.** O manual já avisava, na seção da chave «Liga fora de alcance», que `gaspar/messaging/config.py` é um dos arquivos pinados e que um campo novo ali obrigaria a rerastrar o `procedencia.json` — foi exatamente o que aconteceu. Medido: a soma da árvore desse arquivo era `cd9a74798c9e…` quando o contrato realinhou às 08:03Z e é `5d03b2b0b5cc…` agora (blob do tronco `2480bbd`: `ffa39f0c356d…`). A regra do verificador só tolera divergência **nomeada com a soma certa** (`caracore-pdv-gaspar-42/scripts/contratos/verificar_contrato_gaspar.py:265-272`), então, do jeito está, o instrumento do PDV devolve **FALHA** neste pino — «o Gaspar mudou os arquivos que definem o contrato» — até que se regrave `sha256_na_arvore` de `config.py`, se atualize a lista `arquivos_sujos_medidos_2026_11_29` (24 arquivos registrados contra os **30** de agora: 29 alterados + o teste novo) e se reescreva a linha da procedência no `SHA256SUMS`. Os outros três pinos sujos continuam batendo com o gravado (`model.py` `6332ad15b97b`, `credentials.py` `77e5c81d1e15`, `service.py` `5c321bedc84a`) e os dois intactos também. **Nada disso foi editado aqui**: o contrato mora no repositório do PDV, fora do escopo pedido nesta etapa, e entra como pedido à parte.
+
+### Sigilo do celular: carimbo de formato, aviso de troca de chave e rollback — onda de 29/11/2026
+
+Gravado em 2026-11-29 na árvore local do tronco `2480bbd`, **sem commit e sem push**. A pergunta é a mesma do rodamapa acima, do lado do aparelho: **se o celular instalar uma versão mais nova e depois voltar para a 1.7.x, o que já está guardado continua legível?** Medido antes de mudar, no blob commitado (`git show HEAD:`): não havia resposta, porque não havia diagnóstico. Os três depósitos de segredo do app devolviam `null` para qualquer exceção da cifra — `EmailKeystore` (`HEAD:80`, `HEAD:87`), `WifiCredentialStore` (`HEAD:91`, `:108`, `:124`) — e o `GatewayListenerService` só registrava a recusa de origem (`HEAD:154`, «comando de fora do pareamento: ignorado»), sem linha nenhuma sobre a cifra. Uma chave do Android Keystore que deixou de existir — reset de fábrica parcial, restauro de backup, **APK assinado por outra chave** — se apresentava na tela como **ausência**: «nenhuma senha guardada», «nenhum pareamento». O lojista perdia o segredo e a única pista era um campo vazio, e o caminho de volta (refazer pareamento, redigitar a senha do e-mail) não lhe era dito.
+
+**O que mudou.** Classe nova, `android/src/main/java/br/com/caracore/pdv/sms/CarimboDeFormato.java`, com um estado por blob: `NENHUM`, `ABRE`, `CHAVE_TROCADA`, `DANO`, `FORMATO_MAIS_NOVO` (`:33`). O carimbo mora numa chave **ao lado** do blob (`<nome>.carimbo`, `:69`) com o valor desta casa (`NOSSO = "gk1"`, `:24`), e não como prefixo do próprio blob — escolha deliberada e o coração do rollback: a 1.7.x lê a chave antiga sem saber que existe um carimbo ao lado, então rebaixar continua lendo o que a versão anterior escreveu, e nada é reescrito em formato que a versão antiga não entenda. Ao lado vai uma **sonda** (`<nome>.sonda`, `:73`): texto conhecido selado com a cifra de agora (`selar`, `:89`) que a leitura seguinte decifra e compara (`confere`, `:99`). É ela que separa «a chave mudou» de «o conteúdo está torto». Quando a sonda **não existe** (blob escrito antes desta onda, ou apagado à mão), o estado devolvido é `CHAVE_TROCADA` — não é chute: o remédio dos dois motivos é o mesmo (refazer pareamento e redigitar), e a linha do carimbo já nomeia o formato antes de a sonda ser olhada (`:94`, provada em `motivoNomeiaOFormatoMesmoAntesDeOlharASonda`). `tentar(blob, carimbo, sonda, cifra)` (`:117`) devolve o estado; `formato()` (`:77`) trata carimbo ausente como 0 (gravado antes de existir carimbo) e carimbo desconhecido como `-1` = **mais novo que este app**, que é o caso do rebaixamento: a versão antiga não decifra o que a nova escreveu e diz isso em vez de fingir que não há nada.
+
+**Fim do fallback silencioso.** Os três depósitos passaram a perguntar o estado e a tratá-lo por causa: `E2ECrypto.estado(context)` (`:109`, com `ABRE` em `:124`, `FORMATO_MAIS_NOVO` em `:120` e a leitura do carimbo em `:150`), `EmailKeystore.estadoSenhaDeApp(context)` (`:69`) e `WifiCredentialStore.estadoSenha(context)` (`:135`). Na escrita, o carimbo e a sonda vão juntos (`EmailKeystore:93-94`, `WifiCredentialStore:105-108`); na apagada, saem os dois (`EmailKeystore:123-124`), para não sobrar carimbo órfão de blob. O serviço deixa de descartar em silêncio: `GatewayListenerService:208-217` consulta o estado antes de aceitar trabalho e `avisoDe(estado)` (`:331`) escreve a frase correspondente no log e na notificação.
+
+**A tela diz o que fazer, em linguagem de loja.** `ConfigActivity:323` escolhe uma das quatro strings (`res/values/strings.xml:158-161`): sigilo ativo; «Sigilo desligado: a chave deste celular mudou. Refaça o pareamento no computador e digite a senha de novo.»; «Este celular guardou um sigilo escrito por um aplicativo mais novo. Atualize o aplicativo para voltar a ler.»; «Ainda sem sigilo: pareie este celular com o computador.» Nenhuma das quatro apaga dado nem desfaz pareamento por conta própria: o aviso é a ação pedida, não a ação executada. **Exigência de reconfiguração na troca de assinatura** fica assim resolvida sem migração: quem instala um APK assinado por outra chave acorda com `CHAVE_TROCADA` e o pedido de refazer pareamento e senha — nada é decifrado «por cima» e nada é regravado no formato novo sem o dono saber.
+
+**O que esta onda não é.** Não é migração: nenhum blob existente foi reescrito, e um celular com dados da 1.7.x continua com eles legíveis na 2.0 (o carimbo é escrito na próxima gravação de cada chave). Não muda contrato com o PDV nem com o Hub — o envelope de ponta a ponta, os vetores de cifra e o `procedencia.json` estão intocados. Não empacota nem publica: o APK desta árvore é de teste, e a #161 (custódia da chave de release) e a #171 (aparelho físico) continuam sendo o portão de qualquer artefato assinado. A prova em aparelho (Keystore real, reset, backup restaurado) é a bancada; o que se prova aqui é o estado que o código devolve em cada uma das cinco situações, e isso se prova sem celular.
+
+**Cartilha.** `android/src/test/java/br/com/caracore/pdv/sms/CarimboDeFormatoTest.java`, **13 casos** sobre uma `Cifra` de bancada (a mesma costura usada por `CanalDeTeste`): blob sem carimbo (veio da 1.7.x) abre; carimbo desta casa abre; carimbo desconhecido vira `FORMATO_MAIS_NOVO` e o blob não é tocado; blob desta casa com sonda ausente vira `CHAVE_TROCADA`; sonda que não decifra vira `CHAVE_TROCADA`; decifra mas não bate vira `DANO`; apagar remove carimbo e sonda; e o rebaixamento — ler o que a versão mais nova escreveu — devolve o estado sem exceção e sem regravar.
+
+**Portão JVM desta árvore (medido em 29/11/2026 às 15:29, relógio da estação).** `./gradlew --no-daemon --rerun-tasks testDebugUnitTest` na base do tronco: **122 testes, 0 falhas, 0 erros, 0 pulos** em 13 classes, `BUILD SUCCESSFUL in 1m 10s`. As 13 cartilhas de `CarimboDeFormatoTest` estão nesse total.
+
 ### Ligamento por arquivo (`messaging.json`) — Onda B6-A
 
 Gravado em 2026-11-21. Até aqui nenhum código do produto construía um motorista: a fila sabia o nome escolhido por origem, mas não tinha como montar o que havia por trás do nome. A onda fecha esse buraco e liga a barra ao aplicativo.
@@ -594,7 +658,7 @@ Dois blocos, cada um na sua chave: `transports` diz **por origem** qual motorist
   "transport_settings": {
     "android_lan": { "ligada": true, "exigir_e2e": true, "segredo_sealed": "…", "chave_celular": "…" },
     "smtp_email": {
-      "enabled": true,
+      "enabled": true, "fora_do_alcance": true,
       "smtp_host": "smtp.gmail.com", "smtp_port": 465, "smtp_security": "ssl",
       "user": "balcao@exemplo.com.br", "password_sealed": "…",
       "imap_host": "imap.gmail.com", "bridge_key_sealed": "…"
@@ -603,7 +667,9 @@ Dois blocos, cada um na sua chave: `transports` diz **por origem** qual motorist
 }
 ```
 
-Os nomes de campo são os dos `dataclass` de cada motorista (`LanSettings` usa `ligada`, `EmailSettings` usa `enabled` e `user`), e o que a fábrica não conhece fica de fora da leitura.
+Os nomes de campo são os dos `dataclass` de cada motorista (`LanSettings` usa `ligada`, `EmailSettings` usa `enabled`, `fora_do_alcance` e `user`), e o que a fábrica não conhece fica de fora da leitura.
+
+- **A caixa de e-mail tem duas chaves, e nenhuma delas é do programa.** `enabled` diz que a caixa está em uso; `fora_do_alcance` é o operador subindo a chave **«Liga fora de alcance»** na tela para autorizar a mensagem a passar pela internet. Com uma das duas desligada o motorista monta, responde `ligada: false`, recusa enviar e não toca na caixa — o motivo na tela cita o nome da chave. Escrito à mão no arquivo sem `fora_do_alcance`, o canal fica parado pela mesma razão: ler um arquivo antigo nunca arma a saída para a rua. Registrada em 29/11/2026 (onda «Liga fora de alcance»).
 
 - **`transports` é por origem**, como pediu o dono: cada sistema escolhe o seu meio, e a origem que não cita nada fica desligada. `""` vale como «sem meio».
 - **`transport_settings` é por motorista**, e isso é uma escolha registrada. Ler os ajustes também por origem permitiria escrever «PDV numa caixa postal, HUB em outra» — e o resultado seria **dois `EmailBridgeDriver` lendo a mesma caixa e cada um comendo os comprovantes do outro**, porque cada um tem seu cursor de `UID` lido. Um motorista por tipo é o que o resto do motor já assume (as credenciais, a fila e o `/v2/health` separam por origem; o aparelho e a caixa postal são um só). A partilha está gravada como teste, `test_duas_origens_no_mesmo_motorista_compartilham_uma_soa_caixa`, que exige `assertIs` entre os motoristas das duas origens.
@@ -667,7 +733,7 @@ Por que reaproveitar em vez de montar outra porta: o aplicativo Android conhece 
 
 **O ponto único que junta as pontas** é `gaspar/messaging/comprovantes.py`. `aplicar_comprovante(store, registry, corpo)` pergunta a cada motorista registrado se ele sabe abrir aquele recibo (`abrir_comprovante` / `comprovante_de`), procura o pedido na fila de cada origem e escreve o estado com `store.mark(..., motivo="comprovante do celular")`. O `MessagingService` expõe isso como `registrar_comprovante(corpo)`, e é essa função que o painel entrega à porta. As regras que a onda jurou por teste:
 
-- **A origem vem da fila, nunca do celular.** O recibo carrega só o `id`; `_procurar()` atravessa `ORIGENS` até achar o pedido. Um aparelho não escolhe de qual produto ele fala.
+- **A origem vem da fila, nunca do celular.** O recibo carrega só o `id`; `_procurar()` pergunta ao banco o dono daquele `id` (`store.origem_da_mensagem`) e lê a linha pela origem achada — desde 2026-11-29 não há mais lista de produtos para atravessar, que era o motivo pelo qual um código novo ficava sem comprovante registrado. Um aparelho não escolhe de qual produto ele fala.
 - **Recibo que não é daqui cai na 1.7.** Chave que não abre, id que não está na barra: `aplicar_comprovante` devolve `False`, a porta passa adiante e a loja antiga atende do mesmo jeito. Prova: um recibo cifrado por outra chave chega e a ponte falsa registra `("job-da-17", "delivered")`.
 - **Estado que já está fechado não reabre.** `entregue` é terminal; um `enviado` que chega depois é respondido sem escrever. Recibo repetido escreve uma vez.
 - **Só os três estados do comprovante.** `enviado`/`entregue`/`falhou` — e a equivalência com o vocabulário do motorista (`ESTADO_ENVIADO/ENTREGUE/FALHOU`) está presa por teste, senão as duas listas envelhecem separadas. Estado inventado: responde sem escrever.
@@ -789,7 +855,248 @@ E uma decisão que custou duas linhas: **o que não foi para o disco não pode f
 
 **Uma fraqueza do próprio harness, achada e corrigida nesta onda.** As classes de painel abrem janelas próprias (Celular / SMS, QR, ajustes, registro de eventos) e o `tearDown` compartilhado destruía só a raiz: as janelas ficavam vivas, o coletor de lixo as encontrava depois do `root.destroy()` e o `__del__` das variáveis e imagens órfãs chamava um interpretador Tcl morto — `main thread is not in main loop`, `Tcl_AsyncDelete: async handler deleted by the wrong thread` e o processo **aborta sem imprimir o resumo da suíte** (código de saída 3: vermelho mudo, e com 93 linhas de ruído na classe nova). Com os 25 casos da tela isto deixou de ser teoria. Medido nesta árvore: a classe abortou **3 de 3** rodadas isolada; fechar a janela dos ajustes na limpeza da própria classe consertou a classe (**3/3 verde**) e **não** consertou o conjunto — a suíte completa abortou **2 de 2** execuções do gate com esse remendo dentro. A correção foi onde o defeito mora: `PainelBase._destruir()` agora destrói toda janela filha do app, larga a referência do app e roda `gc.collect()` **com o Tk vivo** antes de `root.destroy()`, o que vale para as quatro janelas e para qualquer teste de painel futuro; o remendo de classe foi apagado. Medido depois: classe 3/3, `tests.test_app` 4/4 com 129 OK e o gate de 714 acima duas vezes — **zero** linhas de ruído nas nove execuções (eram 31 na última passada vermelha do conjunto). Fica a lição em duas partes, porque a suíte tinha fechado verde em 713 testes com o vazamento já na árvore: **fechar o que abriu antes de destruir a raiz**, e o verde do conjunto inteiro não prova a saúde de uma classe isolada — a cronologia do coletor de lixo decide, e essa é a pior espécie de verde.
 
+#### Acesso de programa na tela: a lacuna G8 medida e fechada (29/11/2026)
+
+**Estado da onda: árvore local sobre o tronco `2480bbd` — nada commitado, nada enviado, nenhuma etiqueta, nenhum pacote.**
+
+A porta `127.0.0.1:8767` virou uma só na onda da porta única, mas continuou sem porta de entrada humana: o par `token` + `segredo` com que uma origem assina um pedido só nascia dentro do `CredentialVault` chamado por teste ou pelo script de sondagem. O lojista não tinha como dar acesso ao PDV, ao Hub, ao Ink ou ao CSO sem editar arquivo ou rodar Python na mão.
+
+O que existe na árvore, medido arquivo por arquivo:
+
+| Momento | Onde | O que a tela faz |
+| --- | --- | --- |
+| Botão **Criar acesso de programa** (aba **Celular / SMS**) | `gaspar/app.py:684` | abre a janela, reaproveitando a que já estiver de pé (`_abrir_janela_de_acesso`, `gaspar/app.py:1515`) |
+| Linha de uma origem | `_linha_de_acesso` (`gaspar/app.py:1596`) | mostra `token` e `segredo` cobertos, com revelar por campo e **Criar acesso** por origem |
+| Criar | `_emitir_acesso` (`gaspar/app.py:1744`) → `_com_credenciais` (`:1478`) → `CredentialVault.issue` (`gaspar/messaging/credentials.py:77`) | emite pelo **mesmo cofre** que a API local consulta para assinar; sem cofre aberto, nada é emitido |
+| Girar | a mesma janela, com confirmação | substitui o par no próprio cofre (`replace=True`), então a chave velha morre ali em vez de ficar esperando um `rotate()` que ninguém chama |
+| Revogar | `_revogar_acesso` (`gaspar/app.py:1793`), com confirmação | apaga o par (`credentials.py:150`) **e** tira o canal da origem no arquivo — deixá-la apontando para um motorista sem credencial montaria um envio fadigado a falhar para sempre |
+| Fechar | `_fechar_janela_de_acesso` (`gaspar/app.py:1535`) | esquece os textos das chaves; o acesso criado continua no arquivo |
+
+Três decisões que valem registro:
+
+- **A emissão nunca acende a barra.** Com `enabled: false` no arquivo a janela emite, grava o canal, mas o motor não sobe e nenhuma porta abre — é o padrão de fábrica do PR #5 valendo dentro da janela nova, e é caso de teste próprio.
+- **Nenhuma das chaves vai para o disco, para o registro nem fica legível depois do fecho.** A asserção percorre `messaging.json`, `messaging.db` e a reserva de log exigindo os dois textos **ausentes**: o par existe em memória enquanto a janela está aberta, e é esquecido ao fechar (`test_reabrir_a_janela_mostra_o_acesso_ja_criado` amarra o contrário também — o acesso continua, o texto não).
+- **Meia-volta honesta (G8.2):** `service.issue_credential` continua com **zero** chamada de produto nas duas árvores. A janela emite pelo cofre direto porque `issue()` e `rotate()` são dois caminhos para a mesma linha do mesmo cofre, e um botão que chama um deles enquanto o produto chamaria o outro é duas verdades sobre uma credencial. Quem é o emissor canônico continua decisão do dono, registrada como **G-1** na amarração do contrato.
+
+**Prova de mordida.** Vinte e um casos em `AcessoDeProgramaTests` (`tests/test_app.py:1499`) contra dez mutações (`M1`–`M10`) em `gaspar/app.py`, cada passada rodando a classe isolada com `GASPAR_HOME` em pasta de passagem: **10/10 vermelhas**, com o arquivo devolvido byte a byte por SHA-256 antes da mutação seguinte. Uma precisa de confesso: a primeira versão de `test_o_programa_nao_repete_e_a_chave_ja_criada_continua_na_tela` ficou **verde com o M9 dentro**, porque o programa que eu acrescentei já estava na lista da janela — ela nunca remontava, e a asserção não tinha objeto. Reescrita com um código novo de verdade (`LAUDA`) mais a asserção no texto do campo, a mutação deu vermelho na classe, no caso nomeado e no log. Instrumento e relatório: `.auditoria/acesso-programa-29-11/mutacoes.py` e `mordida.txt` (fora do versionamento).
+
+#### A caixa de e-mail tem duas chaves: «Liga fora de alcance» (29/11/2026)
+
+**A decisão do dono que manda aqui:** não existe troca automática nem adivinhação de canal. Quem autoriza uma mensagem a sair da rede da loja é a pessoa no balcão, e a autorização fica no arquivo, não na memória de uma execução.
+
+**Onde a chave mora, e por que não no `MessagingConfig`.** `gaspar/messaging/config.py` é um dos arquivos pinados pelo contrato do PDV; um campo novo ali obrigaria a rerastrar o `procedencia.json` por um ajuste que só diz respeito a um motorista. A chave entrou em `EmailSettings` (`gaspar/messaging/transports/smtp_email.py:170`, default **desligada**), que é lido pela fábrica como bloco do canal (`gaspar/messaging/transports/factory.py:119` → `config.settings_for(nome)`) e viaja sozinho dentro de `transport_settings` no `messaging.json`. O contrato não se moveu: `config.py` e `local_api.py` byte a byte como estavam antes da onda, e o verificador do PDV fechou **40 OK, 2 avisos, 0 falhas** depois dela.
+
+Na ponte, a chave é a segunda das três portas que o envio tem de atravessar:
+
+| Sítio | Linha | O que muda |
+| --- | --- | --- |
+| `health()` | `smtp_email.py:428` | caixa ligada sem a chave = indisponível, e o motivo cita o nome da chave na tela |
+| `ligada` | `smtp_email.py:504` | as duas chaves e nenhuma credencial faltando — é isto que a fila obedece |
+| `describe()` | `smtp_email.py:771` | a barra mostra `fora_do_alcance` do mesmo jeito que já mostrava o `ligada` do celular |
+| `to_dict` | `smtp_email.py:255` | a escolha volta para o arquivo sem tocar em texto de senha |
+
+No painel:
+
+- **`Liga fora de alcance`** nasce desligada (`gaspar/app.py:700`), na faixa de ações da barra, ao lado dos botões. **Ligar pede um sim** com a frase de loja (`gaspar/app.py:1010`); **desligar nunca pergunta** — fechar a saída não é ação perigosa.
+- **O disco que recusa devolve a chave** (`_gravar_fora_do_alcance`, `gaspar/app.py:975`, volta em `:990`): a mesma regra da D-2, com a tela relendo o arquivo e uma linha no registro do sistema.
+- **A linha embaixo da chave diz pelo nome quem está parado** (`gaspar/app.py:1036`): com um programa na caixa e a chave fechada, `Desligado. CaraCore PDV escolheu a caixa de e-mail e esta parado: nada sai da rede da loja.`; com a chave ligada e ninguém na caixa, `Ligado. Nenhum programa escolheu a caixa de e-mail, entao nada sai por ela.`
+- **Escolher a caixa de e-mail no seletor de canal oferece a chave na hora** (`gaspar/app.py:1080`), uma vez só — se ela já está ligada, nenhuma janela aparece. As duas decisões continuam separadas no disco: dizer **não** deixa o canal salvo e a saída fechada.
+
+**Retrocompatibilidade (a regra 2026-2036).** Um `messaging.json` escrito antes desta onda continua lido: `EmailSettings.from_dict` não conhece a chave e fica com o default **falso**, então atualizar o mascote não arma nenhuma saída para a rua por conta própria — ler um arquivo antigo nunca abre o caminho. O banco não foi tocado: `SCHEMA_VERSION = 2` e `migrar()` são os mesmos, porque a chave vive no arquivo de ajustes e não numa coluna.
+
+**Nenhuma troca automática existe, e agora tem prova no instrumento.** `service.bind_transports` (`gaspar/messaging/service.py:149`) continua mapeando uma origem a um motorista nomeado, e `dispatcher._pump` (`gaspar/messaging/dispatcher.py:88-89`) pergunta o motorista **da origem**, nunca «o próximo disponível»: retry e falha acontecem no mesmo canal. A onda amarrou isso por três lados — `test_a_chave_desligada_para_mas_nao_realoca_a_origem` (registro com dois motoristas vivos: a origem continua presa à caixa desligada e o pedido volta `indisponivel`), `test_a_chave_desligada_para_o_envio_mas_nao_realoca_o_canal` e `test_o_gaspar_nao_escolhe_canal_por_nos_quem_o_arquivo_deixa_sem_canal` (painel: o mapa do arquivo sai intacto de uma releitura).
+
+**O que a onda cobra de teste, medido.** Sete casos na chave do lado da ponte — cinco em `ForaDeAlcanceTeste` (`tests/test_messaging_email.py:443`) e dois que mexem na rede, realocados para `ZeroConexaoTeste` (`tests/test_messaging_email.py:330`) porque é ela a dona do alarme que conta conexão — mais treze casos de tela em `ForaDoAlcancePainelTests` (`tests/test_app.py:1837`): **20 novos somados aos 21 da janela de acesso = 41 casos nesta sessão**. O recorte das três suites fechou **272 testes OK**, e **11/11 mutações vermelhas** (A1–A5 na ponte, B1–B6 no painel; `.auditoria/alcance-29-11/mutacoes.py` e `mordida.txt`), com os dois arquivos devolvidos byte a byte por SHA-256. Uma mordida não é onde se esperava: tirar a oferta do seletor deixa vermelho o caso do **sim**, não o do **não** — com a oferta ausente os dois estados do caso «não» são idênticos, e isso vai declarado em vez de emendado às pressas.
+
+**Gate da árvore inteira (29/11/2026, `GASPAR_HOME` em pasta de passagem):** `Ran 803 tests in 164,843 s`, `OK (skipped=1)`, `TOTAL 7710 1205 84%` contra o piso de 70% do Portão (o relatório de saída fechou com zero), com `gaspar/app.py` em **89%**, `gaspar/messaging/transports/smtp_email.py` em **91%** e o pacote `gaspar/messaging` em **94%** (2650 sentenças, 155 fora da conta). O tronco `2480bbd` media 741 testes: a árvore tem **62** casos a mais, dos quais **41** são desta sessão e os **21** restantes vieram da porta única no mesmo lote. O flaky conhecido de soquete (`WinError 10053`, fila #169) não apareceu nesta passada. **Contagem superada no mesmo dia:** a régua de fim de etapa, medida às 15:34 nesta árvore, dá `Ran 834 tests in 188,908 s`, `OK (skipped=1)`, `TOTAL 7743 1203 84%` — o placar vivo está na seção *Estado de validação desta versão*, e este parágrafo continua sendo a medição da hora em que foi feita.
+
+### Amarração com o PDV 4.1.0 e o Hub 2.2.0 GA (medido em 28/11/2026)
+
+A barra 2.0 existe para que o lojista, o gestor do centro de distribuição e o
+responsável pelo ponto de coleta **sejam avisados quando não estão no balcão**.
+A ponte é local: o produto chama o Gaspar em `127.0.0.1:8767`, e o Gaspar decide
+por onde a mensagem sai — o celular pareado pelo canal da rede interna
+(`android_lan`, TCP 49998) ou a caixa postal (`smtp_email`). Nada do contrato
+atravessa a internet, e nenhum dos dois produtos fala com o celular diretamente.
+
+**O pedido é o mesmo nos dois lados.** `POST /v2/messages` com
+`{id_externo, destino, mensagem, chave_repeticao}`, cabeçalho `X-Api-Token` e o
+trio de assinatura `X-Gaspar-Timestamp` / `X-Gaspar-Nonce` /
+`X-Gaspar-Signature` (HMAC-SHA256 de `MÉTODO\ncaminho\ntimestamp\nnonce\nsha256(corpo)`,
+com a **chave sendo o segredo da origem**, não o token). A resposta é `202` com
+`{ok, criado, pedido, aviso}` — e `202` quer dizer uma coisa só: o pedido está
+guardado (`gaspar/messaging/local_api.py:331-368`). Quem acompanha a entrega é a
+trilha `GET /v2/events`, não o código do POST. Os códigos que um produto precisa
+saber tratar, todos medidos no servidor: `400` corpo inválido, `401` credencial
+ausente ou assinatura ausente/inválida/expirada/**`pedido repetido`**, `403`
+pedido vindo de fora do computador ou **`origem_diferente`**, `429` cota de
+minuto (20) ou do dia (300) da origem, `500` disco e `507` fila cheia (2.000).
+
+**Quem já chama (medido nas pontas, fora deste repositório):**
+
+| Produto | Onde está | O que dispara | Fila e prazos próprios |
+| --- | --- | --- | --- |
+| **PDV v4.1.0** | `caracore-pdv-gaspar-42`, branch `feature/4.1.0-gaspar-v2` @ `c824376`; `GasparV2Client.java:57,121-174` | só **venda finalizada** (`GasparGatilhoDeVenda.java:55`, `AFTER_SUCCESS`) | fila SQLite própria, varredura a cada 30 s, lote 20, 10 tentativas, timeout 5 s |
+| **Hub v2.2.0 GA** | `caracore-hub`, `master` @ `839ff83` + branch `feat/gaspar-integracao` @ `372f3e8`; `GasparClient.java:34-36`, `GasparConfig.java:52` | **`CHEGADA`** (recebimento) e **`PRONTO`** (`TipoAvisoGaspar.java:13-14`) | agenda depois do commit, `catch` largo (`GasparAvisoService.java:77-85`), disparante a cada 60 s (20 s de espera inicial), lote 20, 5 tentativas, escada 30 s → 2 min → 10 min → 1 h, timeouts 3 s/5 s/8 s |
+
+**Amarração de data.** O build verde do PDV 4.1.0 está marcado em **24/03/2027**
+(`caracore-pdv-gaspar-42: docs/arquitetura/PLANO_INTEGRACAO_GASPAR_20261121.md:1012`,
+decisão D-GS-3 de 21/11/2026) e o GA do Hub 2.2.0 em **06/04/2027**
+(`caracore-hub: docs/INDICE.md:76`). Os dois clientes só têm com quem falar depois
+que a barra 2.0 for publicada — e ela continua retida pela bancada #171: sem
+etiqueta `gaspar-v2.0`, o canal vivo de hoje anuncia apenas a 1.7.4 com pacotes de
+computador.
+
+**Lacunas nomeadas na auditoria de 28/11/2026 — G-1, G-5 e G-6 tratadas na árvore
+(sem commit); G-2, G-3 e G-4 continuam decisão do dono:**
+
+- **G-1 — resolvido na árvore em 28/11/2026: a janela de emissão existe.**
+  `gaspar/app.py:659` ganha **Criar acesso de programa** na aba Celular / SMS, e o
+  caminho real passa por `_com_credenciais` (`gaspar/app.py:1296`),
+  `_abrir_janela_de_acesso` (`:1320`) e `_emitir_acesso` (`:1446`). Com a barra ligada a
+  emissão usa o cofre vivo (`service.credentials`); desligada, abre a mesma fila por
+  alguns instantes (`MessageStore(data_dir()/messaging.db, vault)`) e fecha — nenhuma
+  porta de rede se abre para isso. As duas chaves aparecem **só na tela** e cobertas por
+  `*`; o histórico grava «Acesso criado para CaraCore PDV», nunca o texto. Girar
+  substitui o par e o token antigo para de resolver; fechar a janela esquece o texto e
+  mantém o acesso válido. Doze casos em `tests/test_app.py:1483`
+  (`AcessoDeProgramaTests`) travam isso, e a mordida delas foi provada por nove
+  mutações unitárias em `.auditoria/mordida_g1_v2.py`: **oito acenderam exatamente o
+  caso nomeado** (janela que emite sozinha, botão livre sem a caixa, par que não chega à
+  tela, máscara perdida, log que grava a chave, giro que mantém o par velho, janela que
+  liga o motor, emissão que ignora o cofre vivo) e **uma ficou verde por duplicação de
+  defesa** — tirar o `show="*"` do widget não abre buraco porque `_emitir_acesso` repõe a
+  máscara. As fontes voltaram byte a byte (`restaurado identico: True`). A frase antiga deste item — «zero chamador no
+  painel, varredura por `credencial` = 0 linhas» — descrevia o `app.py` de antes desta
+  onda e vale só para o tronco publicado (`2480bbd`).
+- **G-2 — o meio é escolhido por origem, não por pedido.** `messaging.json` guarda
+  `transports = {"PDV": ..., "HUB": ...}` (`gaspar/messaging/config.py:92`), então o
+  produto não decide «este evento por SMS, aquele por e-mail». A ponte de e-mail
+  existe do lado do Gaspar, e nenhum dos dois produtos a usa: o PDV tem SMTP próprio
+  fora da barra, e o Hub não tem canal de e-mail nenhum.
+- **G-3 — o Hub ainda não avisa retirada, expedição nem cobrança de prazo.**
+  `registrarRetirada` (`PedidoService.java:97`) não agenda nada, e a lista está
+  fechada no banco: `CHECK (tipo IN ('CHEGADA','PRONTO'))`
+  (`V21__avisos_sms_gaspar.sql:60`).
+- **G-4 — o Hub não separa PUDO Condomínio de PUDO Clássico.** `GasparAvisoService`
+  nunca lê `PerfilOperacao` (`PerfilOperacao.java:23-29`); os dois modos dividem os
+  mesmos dois modelos, e a cobertura do condomínio é hoje o marcador `{unidade}`.
+- **G-5 — resolvido em 28/11/2026 na árvore do Hub (fora deste repositório, sem
+  commit).** O stub de `GasparClientTest.java:104` devolvia **409** para nonce
+  repetido; hoje devolve **401 `pedido repetido`** com o mesmo corpo `{ok:false,
+  error:...}` do servidor (`gaspar/messaging/local_api.py:180`), e a string
+  `origem_diferente` passa a aparecer no Java: entraram quatro casos (15 → 19
+  `@Test`) — repetição do nonce pela barra, o `401` de repetição classificado como
+  `AUTENTICACAO` **não** tentável, o `403 origem_diferente` como `AUTORIZACAO` não
+  tentável e o `500` como `INDISPONIVEL` tentável. Os seis códigos do contrato são
+  todos tratados na prova (`400 401 403 429 500 507`). Medido com `mvn clean test`
+  (o `test` sozinho reusou o `.class` compilado pela IDE): `Tests run: 19,
+  Failures: 0, Errors: 0, Skipped: 0` / `BUILD SUCCESS`.
+- **G-6 — um pin venceu, não dois, e a tabela do PDV nasceu mista (re-medido em
+  28/11/2026).** A primeira leitura deste item, escrita nesta mesma onda, dizia
+  `signing.py b1faa902… → 4903efdf…` e é **erro de instrumento meu**: ela foi medida na
+  *worktree* (`gaspar/sms/signing.py` com **2520** bytes e CR=92 → `4903efdf…`), enquanto
+  o pin veio do checkout principal (**2428** bytes, CR=0 → `b1faa902…`). Entre os dois
+  commits o arquivo nunca mudou: o blob é `b9766839` em `4cf36c6940` **e** em `2480bbd`, e
+  `git log 4cf36c6940..2480bbd -- gaspar/sms/signing.py` está vazio. A tabela abaixo é a
+  conta medida byte a byte nos dois refs (os seis blobs são LF, CR=0):
+
+  | Arquivo | blob `4cf36c6` → `2480bbd` | pin do PDV | que fim de linha o pin é |
+  | --- | --- | --- | --- |
+  | `gaspar/sms/signing.py` | `b9766839` (igual) | `b1faa902…` | **LF** |
+  | `gaspar/messaging/local_api.py` | `ffafea1d` (igual) | `845c8e4d…` | CRLF |
+  | `gaspar/messaging/config.py` | `e44944e6` (igual) | `6df85253…` | CRLF |
+  | `gaspar/messaging/model.py` | `4ae985c5` (igual) | `70d85aff…` | CRLF |
+  | `gaspar/messaging/credentials.py` | `e97d33f2` (igual) | `61ee1f4f…` | CRLF |
+  | `gaspar/messaging/service.py` | `7f8cbffe` → `8d766f98` | `e4af6801…` → `ad2937d2…` | CRLF |
+
+  **O único pin que venceu de verdade é `service.py`**, e o delta entre os dois commits é
+  prosa dentro da docstring de `montar_meios` (**+5/−3**, **+143** bytes de blob, nenhuma
+  linha executável) — o commit é rotulado **docs** e contém `.py`, então a lição de
+  superfície continua: globo de código tem de entrar na conta do commit só-de-docs. Os
+  outros cinco batem byte a byte nos dois refs. Atualizado em `caracore-pdv-gaspar-42:
+  contratos/gaspar/`: `procedencia.json` grava o commit `2480bbd4cd…` com
+  `reconferido_em: 2026-11-28`, mantém `commit_anterior: 4cf36c6940…` (a sonda de 21/11
+  continua onde foi medida) e ganha o bloco `reconferencia` com `pins_intactos: 5`,
+  `medicao_nova: nenhuma`, a tabela `sha256_blob_lf` (a soma canônica dos blobs, que vale
+  em qualquer clone) e `decisoes_pendentes_do_dono`; `signing.py` **continua** `b1faa902…`
+  na lista de pins; `SHA256SUMS` (4 linhas) e o `README.md` do contrato regravados — a
+  frase antiga do README, «o hash medido vale para a árvore e para o commit», estava errada
+  e foi substituída pela regra de leitura; o literal duro em
+  `GasparContratoOficialTest.procedencia()` acompanhou. Prova da casa: o verificador
+  devolve **39 OK / 1 aviso / 0 falhas** («os 6 arquivos pinados do Gaspar estão iguais ao
+  commit 2480bbd») e a classe roda **6/0** no build do PDV (`BUILD SUCCESS`,
+  `EXITCODE=0`).
+
+**Duas coisas que esta revisão abriu e a decisão é do dono.**
+
+- **Fim de linha do repositório — fragilidade provada, não hipotética.** Os seis blobs do
+  git são LF (CR=0 medido com `git cat-file`), e o `verificar_contrato_gaspar.py` compara
+  os **bytes da árvore**. Na máquina do dono a árvore é mista — `signing.py` LF (2428 B) e
+  `service.py` CRLF (8544 B, CR=217) — e é só por isso que os seis pins passam hoje. Numa
+  worktree do mesmo repo, o mesmo `signing.py` tem 2520 B com CR=92 e soma `4903efdf…`: um
+  clone inteiramente CRLF acusaria `signing.py` como «arquivo que define o contrato mudou»
+  sem que uma letra do código tivesse mudado. O contorno é escolher um lado: fixar
+  `* text=auto eol=lf` no repo do Gaspar, ou fazer o verificador comparar o blob do git
+  (`git rev-parse <commit>:<arquivo>`) em vez do arquivo da árvore — a tabela
+  `reconferencia.sha256_blob_lf` do `procedencia.json` já deixa pronta a soma canônica.
+- **A docstring do `signing.py` continua mentindo.** `gaspar/sms/signing.py:3` diz que
+  «a chave da assinatura e o proprio token da API»; a medição e o `signing_key()` real
+  dizem **segredo da origem**. Corrigir é uma linha de prosa dentro de um arquivo
+  **pinado** byte a byte pelo `verificar_contrato_gaspar.py`, então mexer nele move o
+  pin e o contrato do PDV precisa ser reconfirmado do lado de lá antes — por isso ficou
+  parado.
+
+**Revalidação dos gates depois desta onda (medido em 28/11/2026, árvore não versionada
+sobre a branch `feat/canal-atualizacao-apk` @ `c42272f`).** Os três portões foram
+reexecutados um de cada vez, sem dividir a máquina:
+
+| Portão | Comando | Veredito medido |
+| --- | --- | --- |
+| Python/desktop (gate da casa) | `GASPAR_HOME=<pasta de passagem> python -m coverage run --source=gaspar -m unittest discover -s tests -p "test_*.py"` | `Ran 790 tests in 113.185s` / `OK (skipped=1)` / `GATE_EXITCODE=0`, sem `WinError 10053` nem traceback no log. São 778 + **12 novos** (a janela de acesso) |
+| Cobertura | `python -m coverage report` | repo **7431 stmts / 1181 miss = 84%**; `gaspar/app.py` 1715/187 = **89%**; pacote `gaspar/messaging` 2561/144 = **94%**; `gaspar/sms/signing.py` 44/2 = 95% |
+| Android | `./gradlew --no-daemon --rerun-tasks :testDebugUnitTest :lintDebug :lintReportDebug` (JDK 21 + `ANDROID_HOME` do SDK) | **156 testes / 0 falhas / 0 erros / 0 pulos** em 16 arquivos de resultado, lint **0 erros e 57 avisos**, `BUILD SUCCESSFUL in 1m 28s`, `GRADLE_EXITCODE=0` |
+
+Duas ressalvas desta revalidação, escritas onde foram medidas:
+
+- **O primeiro gate Android desta onda falhou por erro meu de instrumento**, não por
+  defeito do lote: exportei `JAVA_HOME` do JDK 25 (o que a esteira do PDV usa) e o lint do
+  AGP 8.7 recusa essa máquina virtual — `BUILD FAILED in 36s` com quatro tarefas de lint
+  vermelhas (`:lintAnalyzeDebug`, `:lintAnalyzeDebugUnitTest`,
+  `:lintAnalyzeDebugAndroidTest` e o serviço de classe do lint), **0 testes executados**.
+  Refeito com JDK 21 (o que o `config.bat` da casa procura), veio o verde acima. Fica a
+  lição: `JAVA_HOME` é por projeto, e o do PDV não serve para o Gradle do celular.
+- **O `--rerun-tasks` é obrigatório para contar.** Na corrida com JDK 25 a tarefa
+  `:testDebugUnitTest` apareceu como *up-to-date* e não gravou nenhum XML; um placar lido
+  de diretório antigo não seria prova de nada.
+
+Integridade conferida depois de tudo: o congelado desta onda
+(`.auditoria/congelado-28-11-v9.txt`, 11 arquivos) reexecutou contra o snapshot anterior e
+devolveu **10 OK e 1 divergente**, e o único que se moveu é o próprio
+`manual-tecnico/tecnico.md` — nenhum `.py` do lote nem dos seis pins do contrato foi
+tocado depois das somas. A casa real do lojista continua intacta:
+`%APPDATA%\CaraCore\Gaspar` tem os mesmos **3 arquivos de 13/11/2026**
+(`cycle_log.txt`, `sms_config.json`, `update.json`), conferidos por `sha256sum -c` antes e
+depois dos gates (**3 OK / 3**), e a pasta de bancada usada pelo gate foi uma pasta de
+passagem no `Temp`, apontada por `GASPAR_HOME`.
+
+**O que esta onda acrescentou do lado do Gaspar.** Nove casos novos em
+`tests/test_messaging_integracao.py`, escritos do ponto de vista de quem pede: o
+`POST` devolve `202` **enquanto** o meio ainda está ocupado (medido: o handler
+responde em menos de 1 s com o meio dormindo 2 s dentro do `submit`), o pedido
+recusado volta para a fila e se esgota sozinho sem o produto mexer, o meio que
+volta mais tarde tira o pedido pendente da fila sem ninguém empurrar, um celular
+lento de um lado não faz o pedido do outro lado desaparecer, e o pacote da
+mensageria não contém endereço nenhum fora do próprio computador (varredura
+estática das fontes + `host` torto no arquivo devolvido a `127.0.0.1`). A mordida
+do primeiro caso foi provada por mutação temporária do handler (dormir 1,5 s antes
+de responder): o teste ficou vermelho exatamente na asserção de tempo, e o
+detector de endereço externo acusou `gaspar/updates.py:34-35` quando apontado para
+fora do pacote da mensageria — prova de que o instrumento sabe dizer não.
+
 ### Fila de polimento da Fase de Validação Real em bancada
+
+
 
 Aberta pelo dono em 21/11/2026, no fechamento da Fase Beta na `master` (`e314969`, 714 testes). A fase que vem é a prova com aparelho físico, caixa postal de verdade e QR lido pela câmera — nada disso decidível por código. Nesta fila entram só as correções pequenas de comportamento que não mexem em contrato, porta, arquivo de estado nem na fila: o dono classificou as duas primeiras como **cosméticas**. Ela é também o endereço da «fila» a que o texto da B6-A se referia — as duas fraquezas da suíte em Windows (o caso do telefone offline que estoura o tempo e o `WinError 10053` do corpo grande, medido como herdado) continuam nela, sem correção autorizada.
 
@@ -805,6 +1112,12 @@ Aberta pelo dono em 21/11/2026, no fechamento da Fase Beta na `master` (`e314969
 | **D6** | Overlay — pontos de repouso (`gaspar/overlay.py:142-143` e `:156-166`) | Calcular os cantos pela área útil (`SPI_GETWORKAREA`) em vez da tela inteira, ou descontar a barra de tarefas na margem. | **Medido em 27/11/2026:** área útil `[0,48,1366,768]` com a barra no topo e canto calculado em `y=18` — o mascote pode nascer com a cabeça escondida atrás da barra. Todo o resto do overlay passou: transparência real sem fundo quadrado, `always-on-top` que não rouba o foco de digitação, ocultar e reabrir responsivos. **Corrigido em 28/11/2026 — versionado no lote `a4906b2` da branch `fix/d1-d6-overlay-e-numero` (sobre o tronco `22deda09`, nada empurrado):** os cantos saem pela área útil — `_work_area()` (`gaspar/overlay.py:156`, consulta `SPI_GETWORKAREA` na linha `171`) alimenta o `_corner_positions` (`gaspar/overlay.py:180`), e fora de Windows, ou quando a consulta falha ou devolve retângulo vazio, a tela inteira continua valendo como antes. Medido nesta estação: `(0, 48, 1366, 768)` com a barra no topo, e o primeiro canto passou de `y=18` para `y=66`. Provas: `test_corner_positions_descontam_a_barra_de_tarefas` (`tests/test_core.py:528`) mais as três da reserva (fora de Windows, consulta recusada, retângulo devolvido). A asserção que fixava `(18, 18)` continua verde porque agora é pinada na tela inteira — quem não tem barra não vê mudança |
 | **D7** | Leitor de QR do pareamento (`ScanSetupActivity.java:49-54`, sem trava de orientação) | Fixar a orientação do escâner, ou devolver o painel em retrato quando ele fecha. | **Medido em 27/11/2026 no emulador:** depois de abrir o escâner o aparelho ficou em paisagem e a tela de configuração voltou deitada, precisando rolar. Foi esta a causa da leitura errada («seções perdidas») que o laudo retratou — o painel sempre esteve inteiro em retrato |
 | **D8** | **Menu de contexto** do overlay e das janelas — superfície que não existe (`gaspar/tray.py:24-49` é o único menu do produto) | Nada a fazer. A linha entra aqui para que a auditoria de UI não precise procurar de novo. | **Varrido em 27/11/2026:** zero `Button-3` e zero `tk_popup` em `gaspar/`; o overlay é clicável através de propósito. Os itens da bandeja foram enumerados e vistos na captura real: Abrir painel, Simulacao ativa, Gaspar flutuante, Gaspar BlackBox, Atualizacao disponivel (só quando há versão nova), Sair |
+| **L1** | Porta da API local (`127.0.0.1:8767`) aceita **metade** de um emoji: a régua de 480 conta caracteres (`gaspar/messaging/model.py:98`, `MAX_TEXTO` em `:54`), e um dígito solto do par UTF-16 passa nela | Recusar par solitário (sulrogate isolado) já na validação do texto, para o caractere impreenchível nunca entrar na fila nem no banco | **Decisão do dono, adiada em 29/11/2026 — não corrigido nesta onda.** O vazamento que ele causava está fechado na única boca que sai para a rua: a cifra do e-mail devolve `rejected("a mensagem tem caracteres que o celular nao aceita")` (`gaspar/messaging/transports/smtp_email.py:555-557`), com a mesma frase do canal do celular, e o motivo ainda passa pela faxina (`:522`). Prova: `test_meio_emoji_partido_e_recusado_sem_deixar_rastro_no_motivo` (`tests/test_messaging_email.py:1105`). Mexer em `model.py` move **pin** do contrato do PDV (`contratos/gaspar/procedencia.json`) sem bancada feita — por isso a porta continua como está e a escolha fica registrada aqui |
+| **L2** | A caixa de entrada **acumula de propósito**: a ponte só lê (`BODY.PEEK[]`, `gaspar/messaging/transports/smtp_email.py:847`) e não marca, não move, não apaga | Se o dono quiser, criar alavanca explícita **«Mover para Lido depois de ler»** (com pasta configurável), desligada por padrão, do lado da caixa de entrada | **Decisão do dono, adiada até a bancada #171 (29/11/2026).** O acúmulo é deliberado e está travado por teste: `test_a_ponte_nao_marca_nao_move_nao_apaga_nada_na_caixa` (`tests/test_messaging_email.py:1179`) exige que a conversa inteira seja `login/select/search/fetch/logout` e grava alarme se aparecer verbo que mexe. O que não acumula é o estado do computador: a lista de lidos tem teto de 400 (`:88`) e os recibos rolam em 200 (`:89`), provados em `tests/test_messaging_email.py:1212`. A alavanca que move recado é a única mudança que **edita a caixa postal do lojista**, e nenhuma caixa real foi aberta até hoje — por isso ela só pode nascer depois da #171 |
+| **L3** | Os **480 do PDV e do aplicativo** e os **480 do Gaspar** não são a mesma régua: o Java conta unidades UTF-16 (`pdv-apps/src/main/java/br/com/caracore/pdv/integration/gaspar/GasparFilaService.java:138` e `android/src/main/java/br/com/caracore/pdv/sms/SmsDispatch.java:100`), o Python conta caracteres (`gaspar/messaging/model.py:98`) | Escolher um dono único para a barra (a mais dura é a do Java) e gravar a escolha no `procedencia.json` para o contrato dizer o que mede | **Lacuna declarada em 29/11/2026, nenhum dos lados alterado.** Medido na mesma string: 😄 vale **1** no Gaspar, **2** no PDV e no app, 4 bytes; a família 👨‍👩‍👧 vale **5** × **8** × 18. Consequência prática: um texto de 241 a 480 emojis é aceito pelo mascote e recusado antes pelo PDV — o caminho inverso não existe, porque o que passa em UTF-16 passa em caracteres. Se um cliente chamar a porta direto, o celular recusa na tela (`SendSmsActivity.java:47`) e a recusa volta como motivo da fila (`android_lan.py:470`), então nada é truncado em silêncio. A recusa do PDV já é frase de balcão («O aviso não foi guardado: … tem N caracteres», `GasparFilaService.java:139`), então o lojista não perde o texto: ele encurta. Prova da régua dos dois lados no teste `test_a_barra_dos_480_conta_caractere_de_verdade_nao_unidade_utf16` (`tests/test_messaging_email.py:1019`) |
+| **L4** | Texto escrito por fora pode chegar à tela sem faxina: o motor grava `str(exc)` cru no `reference` do pedido (`gaspar/messaging/dispatcher.py:102`), na barra (`:85`) e na health (`:112`); o motorista do celular grava a fala da rede no motivo (`gaspar/messaging/transports/android_lan.py:448`) e o `error` que o celular responder (`:470`) | Decide o dono: ou se centraliza uma faxina no motor (que não conhece segredo de ninguém), ou se grava como contrato que **cada motorista limpa o texto que escreve** — como o e-mail já faz em `_razao()` (`transports/smtp_email.py:522`) | **Nenhum vazamento medido (29/11/2026).** A sonda da fila real confirmou que credencial nenhuma sai por ali: nenhum caminho do produto coloca senha ou segredo numa exceção de soquete ou num ack, o `reference` do pedido nunca é lido por tela nem pela API, e o teto de 64/80/120/200 caracteres limita o estrago. O que existe é ausência de regra: hoje a proteção de dado é por arquivo, não por contrato. Fica registrado para a banca não procurar de novo |
+
+**De onde vêm L1 a L4, gravado em 29/11/2026.** As quatro linhas nasceram da onda que liberou **emoji no texto até 480 caracteres** e conferiu o que fica nos registros (`### Emoji, payload enxuto e o que pode ficar no registro — onda de 29/11/2026`, mais acima). Nenhuma delas é defeito aberto: as quatro são **decisão do dono** — duas por mexerem em pin do contrato ou na caixa postal real, uma por ser assimetria entre produtos que hoje se respeitam, e a última (L4) por ser escolha de arquitetura de contrato, sem vazamento medido. Fora delas, o que a onda corrigiu de verdade está no código (a senha que o servidor devolvia no erro de protocolo e o emoji partido que derrubava a cifra), e por isso não entra aqui.
 
 **De onde vêm D1 a D8 (sem hífen), gravado em 27/11/2026.** Os oito itens acima não são da lista **D-1/D-2 (com hífen)**, aberta pelo dono em 21/11: eles vêm do **laudo de auditoria independente** do app do computador e da ponte LAN SMS do celular, medido sobre o tronco `d28d976` com o produto rodando em pasta de passagem (`GASPAR_HOME` fora do repositório) e o aparelho simulado em retrato. Cuidado com a sigla solta: `**D6:**` também aparece mais acima neste arquivo, e ali é um achado de onda de testes, não desta fila. O laudo fechou **sem achado** as duas pernas que a bancada não precisa repetir: a integridade do canal (o manifesto 1.7.4 é válido pela assinatura Ed25519 conferida com a chave que acompanha o app, e o instalador publicado tem o SHA-256 e o tamanho que o payload assinado promete) e a telemetria (o único destino externo do programa é o próprio servidor de atualização do dono, por HTTPS, sem enviar identificador de máquina ou de loja). O que a auditoria **não** tocou, e por isso continua de pé: nenhum arquivo do repositório foi alterado por ela, nada foi empurrado, etiquetado ou publicado, e a base real conferida por hash antes e depois saiu igual (`cycle_log.txt` 744 B `97d3b62c…`, `sms_config.json` 913 B `060c8dd1…`, `update.json` 64 B `beeb33bb…`). As capturas citadas vivem em pasta de passagem (`%TEMP%\gaspar-auditoria`) e envelhecem com o disco: quem retomar re-mede contra a ponta da `master`, não contra o print.
 
@@ -847,13 +1160,14 @@ Aberta pelo dono em 21/11/2026, no fechamento da Fase Beta na `master` (`e314969
 | --- | --- | --- |
 | SMS pelo celular da loja | fila 2.0 → TCP 49998 → `SmsManager` (`PhoneRadio.java:25-36`) → recibo em `POST /api/mobile/receipt` na porta 8766 | o pedido na fila muda para `enviado` e depois `entregue` por `gaspar/messaging/comprovantes.py`, com a origem vinda da fila e não do aparelho |
 | SMS pela caixa Gmail | computador escreve `GASPAR <origem> <id>` com corpo cifrado → app lê por IMAP (`UID FETCH … BODY.PEEK[]`, sem apagar) → chip envia → recibo volta pelo mesmo e-mail | idem, e a caixa continua com os recados após a leitura |
+| As duas chaves da caixa de e-mail | **Esta caixa de e-mail está ligada** + **Liga fora de alcance** (`gaspar/app.py:700`), com o `messaging.json` da estação de teste | com a segunda desligada, a barra mostra a caixa indisponível citando o nome da chave e nenhum pedido sai da rede da loja; com ela ligada, o mesmo pedido passa pela caixa Gmail. **Entrou na régua em 29/11/2026 junto com a chave — ainda não medido em bancada** |
 | Precedência da 49998 | barra ligada: ponte 1.7 cede; barra desligada: 1.7 retoma | `503 celular_reservado` no `POST /api/sms` da 8766 com a barra ligada, `202` com ela desligada |
 | Padrão de fábrica | perfil limpo em pasta de passagem | nenhum `messaging.json` é criado — `enabled: false` vem do default do código — e nenhuma das portas 49998/49999/8766/8767 abre. **Medido em 28/11/2026: PASSA**, com a ressalva de que abrir o serviço já grava `messaging-vault.key` e `messaging.db` na pasta, com a barra desligada |
 
 **O que a bancada não pode prometer (lacunas medidas hoje, antes de culpar o aparelho).**
 
 - **O endereço de volta não é preenchido pelo caminho 2.0.** `base_url` existe no motorista (`android_lan.py:161`) e só vai no quadro se estiver cheio (`android_lan.py:371-372`), mas **não há campo na tela nem escritor no produto** — quem ensina o endereço ao celular hoje é o QR da 1.7 (`ScanSetupActivity.java:51`) ou o `base` do comando da ponte 1.7 (`app.py:717`, `sms/protocol.py:43-44`). Sem isso o comprovante não tem para onde voltar.
-- **Nenhum programa do produto emite a credencial da API 8767.** `issue_credential` só tem chamada no script de auditoria `.auditoria/sonda_alpha.py:139-140`, arquivo não versionado. A bancada mede fila → meio → aparelho; o trecho PDV/Hub → fila ainda não existe no produto.
+- **A emissão deixou de ser só de script, mas nenhum produto chamou a janela ainda.** **Regravado em 29/11/2026 na árvore local sobre o tronco `2480bbd` (onda da janela de acesso de programa — nada commitado):** a credencial da API 8767 sai do botão **Criar acesso de programa** da aba **Celular / SMS** (`gaspar/app.py:1744` → `CredentialVault.issue`, `gaspar/messaging/credentials.py:77`), o mesmo cofre que a API local consulta para assinar um pedido; a frase anterior — «nenhum programa do produto emite, só o script de auditoria `.auditoria/sonda_alpha.py:139-140`» — era do tronco e foi superada pela janela. Continua verdadeiro, e é o que a bancada tem de provar: **nenhum dos produtos (PDV, Hub, Ink, CSO) pediu acesso pela tela** — o trecho PDV/Hub → fila segue percorrido apenas por sonda, porque `service.issue_credential` tem **zero** chamada de produto e a janela vai pelo cofre direto (lacuna **G-1** / **G8.2**, decisão de emissor canônico ainda do dono).
 - **A sonda do e-mail é cega para a leitura quando falta o host de entrada** (`smtp_email.py:457-485`): «acesso conferido» aí quer dizer SMTP autenticou, nada mais.
 - **O botão Pedido de teste do app não prova canal.** Ele cria um pedido local de origem `teste` (`ConfigActivity.java:375-390`) e a resposta nem chega ao computador (`ConfirmationResponder.java:23-25`).
 - **Licença não é portão de envio no app:** nenhum caminho de envio chama `isLicencaValida()`, então «enviou com licença inativa» não é defeito novo.
@@ -879,8 +1193,16 @@ Aberta pelo dono em 21/11/2026, no fechamento da Fase Beta na `master` (`e314969
 ## Canal de atualização
 
 O Gaspar tem um canal próprio. O aplicativo consulta um único arquivo assinado,
-publicado como conteúdo estático no GitHub Pages e espelhado pelo gateway. A
-partir da 1.7.2 a ordem é: gateway primeiro, domínio antigo como reserva.
+o `latest.json`, entregue por dois endereços. Cada endereço tem **dois papéis**,
+e são os papéis que nomes como `url_de_publicacao` e `url_de_gateway` guardam em
+`release/channel.json` — trocá-los de lugar parece um "conserto" e quebra a prova:
+
+- **`url_de_publicacao`** (`gaspar.caracore.com.br`) é a **origem**: onde a
+  esteira `channel.yml` escreve, e o endereço em que a conferência feita logo
+  depois de publicar espera o arquivo aparecer. Para o aplicativo ele é a
+  **reserva**.
+- **`url_de_gateway`** (`api.caracore.com.br`) é o **espelho** dessa publicação e
+  o **principal** da consulta: desde a 1.7.2 o aplicativo tenta o gateway primeiro.
 
 ```text
 principal  https://api.caracore.com.br/releases/gaspar/latest.json
@@ -906,7 +1228,8 @@ canal, não a cada push. Antes dessa configuração, o Pages republicava a pasta
 `docs/` do `master` sozinho em cada push e apagava o `latest.json` do ar até a
 esteira do canal rodar de novo (medido em 12/11/2026).
 
-O gateway `api.caracore.com.br` serve o **mesmo arquivo** como espelho, em
+O gateway `api.caracore.com.br` é o espelho dessa publicação e o endereço
+principal do aplicativo: serve o **mesmo arquivo** em
 `/releases/gaspar/latest.json`. Ele baixa o `latest.json` da release `gaspar-v*`
 e entrega os bytes sem assinar de novo: a assinatura é conferida pelo aplicativo
 com a chave pública embutida. O gateway não guarda a chave privada do Gaspar e
@@ -962,6 +1285,24 @@ Os campos fora do `payload` são espelhos para leitura humana. O aplicativo
 O aplicativo calcula `obrigatória = mandatory OR versão_local < min_supported`.
 Não existe variante separada do manifesto para atualização obrigatória.
 
+Duas consequências desses números valem ser lidas antes de mexer no canal:
+
+- **Não existe rollback automático.** `updates.ha_versao_nova(manifesto.versao,
+  local)` só é verdadeira quando a versão publicada é **mais nova** que a
+  instalada. A trava está em `tests/test_updates.py`, no caso
+  `test_canal_nunca_rebaixa_a_maquina`: máquina na 2.0.0 olhando um manifesto mais
+  antigo recebe "nenhuma novidade". Retirar uma versão do ar não devolve ninguém à
+  anterior: quem já atualizou fica onde está. Correção de release se faz
+  publicando uma versão nova por cima, nunca rebaixando o ponteiro. E a correção
+  não chega na hora: o gateway segura a resposta por até 5 minutos, e o aplicativo
+  não consulta de novo antes de 30 (`updates.INTERVALO_MINIMO`).
+- **`min_supported` é alavanca, não rótulo.** Tudo abaixo dele passa a receber o
+  aviso como obrigatório, inclusive a versão que acabou de sair. Por isso o piso
+  sobe **depois** de a versão nova estar provada no canal, e nunca acima da versão
+  que o próprio repositório está publicando: se isso acontecesse, o Gaspar se
+  veria abaixo do próprio piso e se obrigaria a atualizar. Uma trava em
+  `tests/test_channel.py` (`ConfigDoCanalTest`) recusa essa combinação.
+
 Chaves de asset: `windows-setup` (obrigatório, nome `GasparSetup-*.exe`) e
 `linux-deb` (opcional, nome `gaspar_*_amd64.deb`). A URL é montada como
 `https://github.com/{repo}/releases/download/{tag}/{asset}`.
@@ -979,6 +1320,28 @@ Chaves de asset: `windows-setup` (obrigatório, nome `GasparSetup-*.exe`) e
   manifesto tem limite de 64 KB e o instalador, 256 MB.
 - No Windows, o pacote precisa terminar em `.exe`; o SHA-256 assinado é
   conferido durante o download e o arquivo parcial é apagado em caso de erro.
+
+### O portao de hosts, o redirecionamento e o piso no aplicativo Android — onda de 29/11/2026
+
+Gravado em 2026-11-29. **Onde mora:** nada disto está no tronco `2480bbd` — o cliente de canal do celular vive na branch do PR #21 (`feat/canal-atualizacao-apk`, estação `D:\onedrive\dev\wt-mascote-canal-apk`), que segue **aberta e não mesclada**. O que esta onda fez foi alinhar as três regras que o dono apontou: de onde o celular aceita responder, o que acontece quando um desses lugares desvia para outro, e o que o `min_supported` publicado significa no aparelho.
+
+**Antes, medido no blob commitado (`git show HEAD:`).** `TransporteDoCanal.Http` conferia só o esquema — `if (!url.startsWith("https")) throw new IOException("endereco fora do HTTPS")` (`HEAD:50`) — e deixava o `HttpURLConnection` seguir desvio sozinho: `conexao.setInstanceFollowRedirects(true)` (`HEAD:55`). Ou seja: **qualquer** servidor HTTPS respondia, e um deles podia dizer «pergunta a `https://exemplo.net`» e o aparelho ia, levando o `User-Agent` da casa no pedido; a resposta do desvio nunca era revalidada. No pacote, `DescarregaApk:91` chamava `ManifestoDoCanal.enderecoPermitido`, que era a mesma régua frouxa do computador. A assinatura Ed25519 e o SHA-256 já eram conferidos (e continuam), então o estrago estava limitado a *onde* se pede e *qual* corpo se recebe — mas corpo assinado por chave estranha era recusado, e um corpo assinado pela chave da casa servido por servidor alheio não é o canal.
+
+**Agora: um portão só, por finalidade.** Classe nova, `android/src/main/java/br/com/caracore/pdv/sms/PortaoDeHost.java`. A lista do canal é **nominal**, não por sufixo: `CANAL = {"api.caracore.com.br", "gaspar.caracore.com.br"}` (`:23`) — os dois endereços que o computador já usa (`gaspar/updates.py:34-36`), e nada mais. `caracore.com.br` sozinho, `www.caracore.com.br`, `api.caracore.com.br.exemplo.net` e `exemplo.net/api.caracore.com.br` estão fora (provado em `PortaoDeHostTest`). HTTP continua valendo apenas para `127.0.0.1`/`localhost` (`:98`), que é como a bancada serve a resposta na própria máquina. O pacote tem portão próprio (`doPacote`, `:46`), porque a casa publica o APK no GitHub: a URL anunciada hoje mora em `github.com/chmulato/caracore-mascote` (`tools/gaspar_channel.py:258`) e responde **302 para `objects.githubusercontent.com`** — medida, não suposta. Restringir o download a `*.caracore.com.br` quebraria exatamente o fluxo publicado, então o portão do pacote aceita: host da casa (com subdomínios), `objects.githubusercontent.com`, e `github.com` **só quando o caminho começa com `chmulato/caracore-`** (`REPO_DA_CASA`, `:25`, `:129`) — repositório alheio na mesma plataforma não entra.
+
+**Redirecionamento deixou de ser automática.** `TransporteDoCanal.Http.obter` (`:50`) agora desliga o desvio interno (`setInstanceFollowRedirects(false)`, `:83`) e salta ele mesmo, no máximo `SALTOS_MAXIMOS = 3` (`:35`), **revalidando cada destino** com o portão (`:51`). O destino é montado por `PortaoDeHost.resolve` (`:54`), que conhece as formas do cabeçalho `Location`: absoluto, relativo à pasta, `/caminho` da raiz, `//host/caminho` e `?consulta` (esta última ancorada no **caminho** da origem, não na pasta-mãe — era o defeito que a própria cartilha achou). Esquema que não é http(s) — `ftp:`, `mailto:`, `javascript:` — devolve `null` (`temEsquema`, `:66`/`:146`) em vez de virar caminho. Sem destino, sem origem ou com excesso de saltos, a recusa tem nome: «o canal desviou para fora dos hosts da casa», «o canal redireciona sem dizer para onde», «o canal redireciona demais». O mesmo laço vale para a descida do APK (`DescarregaApk:225`), com o portão do pacote, e a âncora do nome (`pdv-sms-enviar-<versionName>-release.apk`) continua recusando pacote plantado no servidor certo — a assinatura cobre o anúncio, não a identidade de um arquivo trocado.
+
+**O piso publicado virou o que o computador já fazia.** `min_supported` é lido do payload assinado (`ManifestoDoCanal:84`, `:143`) e comparado com o **nome** da versão instalada (`BuildConfig.VERSION_NAME`, entregue em `ConfigActivity:424`), porque é nome o que a casa publica: o manifesto da 1.7.4 traz `min_supported` `1.7.0` (`src/test/resources/canal/latest-174.json:23`). Abaixo do piso, o cliente devolve o estado novo `ABAIXO_DO_PISO` (`ClienteDeCanal:54`, decidido em `:195`), a tela ganha frase própria (`config_canal_abaixo_do_piso`, `res/values/strings.xml:174`) e o botão **Depois** perde o efeito: `exigeAtualizacao()` (`:78`) faz `ConfigActivity` escondê-lo (`:537`, `:546-547`). **Nenhuma função se desliga**: envio, recebimento e a fila continuam como estavam — o piso é aviso mais forte, não trava, exatamente como o computador faz (`gaspar/updates.py:248-252` liga `obrigatoria` quando a versão local cai abaixo do piso). A ordem importa e está travada por teste: `SEM_NOVIDADE` e `SEM_PACOTE` vêm **antes** do piso, para um celular já atualizado nunca ser tomado como refém de um campo do manifesto; e o piso vem antes do «Depois».
+
+**`key_id` é etiqueta, não decisão.** O campo fica **fora** do payload assinado (`ManifestoDoCanal:144` lê do envelope), então ele não pode participar da conferência: quem valida é o pin da chave pública compilada no app. Escrito assim na classe (`:15`) e travado em `aEtiquetaDaChaveNomeiaMasNaoDecide` — trocar `gaspar-2026-11` por `gaspar-de-2099` não muda o veredito, e um par estranho **vestindo** a etiqueta da casa continua recusado por assinatura. Consequência honesta, gravada: **rotacionar a chave do canal exige um APK novo** com a chave pública nova dentro, porque o `latest.json` não carrega chave nem existe lista de chaves aceitas; enquanto o pin é um, a etiqueta serve para o log e para a loja dizerem qual par assinou. Isso mantém compatibilidade com os manifestos publicados hoje (todos com `key_id` `gaspar-2026-11`) e não inventa confiança em campo não assinado.
+
+**Divergências declaradas (não são defeitos escondidos).** **(a)** O celular ficou **mais duro que o computador**: `gaspar/updates.py::_permitido` (`:191-197`) aceita HTTPS em qualquer host, e o app agora não aceita. `updates.py` é superfície do Release Builder e está congelada para esta etapa — a paridade que um teste antigo assertava (`enderecoPermitidoSegueOMesmoPortaoDoComputador`) foi **substituída**, não silenciada, e o portão do celular passou a ter cartilha própria. **(b)** `NumeroDaVersao` trata segmento faltante como zero e recusa o que não é número; o comparador do Python (`:105-131`) tem regra própria para «sem segmento», então `1.7` × `1.7.0` batem no Java e não batem no Python — o caso está escrito em `NumeroDaVersaoTest.segmentoFaltanteValZero` para ninguém chamar isso de bug por acidente. **(c)** piso ausente, vazio ou não numérico = **sem piso** (`pisoAusenteOuSemNumeroDeixaOManifestoNormal`), porque recusar o manifesto inteiro por causa de um campo opcional silenciaria o aviso de atualização em quem já tem o pacote publicado. **(d)** nada aqui foi empacotado nem publicado: o APK desta árvore é de teste, e o canal vivo ainda não anuncia pacote de celular.
+
+**Varredura de asserções, como manda a casa.** Mudou formato observável (a palavra da recusa), então `src/test` foi varrido pelo literal antigo: `ManifestoDoCanalTest` deixou de buscar `"HTTPS"` e procura `"hosts da casa"` (`:93`), `DescarregaApkTest.enderecoForaDoHttpSEErrecusado` virou `enderecoForaDosHostsDaCasaErecusado` com três variantes (http da casa, servidor alheio, `caracore.com.br.exemplo.net`) e a prova de que **nenhuma conexão é aberta** antes da recusa, e o teste do portão compartilhado com o computador saiu do meio do lote. Cartilhas novas: `PortaoDeHostTest` (9), `NumeroDaVersaoTest` (5), `TransporteDoCanalTest` (8, com uma loja falsa em `127.0.0.1` servindo os desvios na própria máquina, no mesmo espírito do `Bancada.Servidor` da ponte de e-mail).
+
+**Portão JVM desta árvore (medido em 29/11/2026 às 15:26, relógio da estação).** `./gradlew --no-daemon --rerun-tasks testDebugUnitTest assembleDebug` na worktree do PR #21: **183 testes, 0 falhas, 0 erros, 0 pulos** em 19 classes, `BUILD SUCCESSFUL in 1m 22s`; APK de teste `pdv-sms-enviar-2.0.apk` com 2.544.196 bytes e SHA-256 começado em `2c7ac66d` — de teste, portanto sem entrada no canal. Os 14 arquivos do lote foram congelados por SHA-256 antes do disparo e reconfirmados depois (14/14 iguais). Duas asserções minhas caíram vermelhas na primeira passada e foram corrigidas **no teste, não no código**: um `Location: /outro.json` é desvio legítimo para a raiz do mesmo host (eu o listava como «sem destino»), e um manifesto **sem nenhum** `assets` é recusado antes de o piso ser lido (eu o usava como exemplo de «manifesto sem piso»). A primeira passada, com duas falhas, está no log `.prim` da estação e não vale como placar.
+
+**Portão Python da árvore, depois do Android (medido em 29/11/2026 às 15:34, relógio da estação).** `python -m coverage run --source=gaspar -m unittest discover -s tests -p "test_*.py"` no tronco `2480bbd` com a base do Gaspar apontada para pasta temporária via `GASPAR_HOME`: **`Ran 834 tests in 188.908s`, `OK (skipped=1)`, `TOTAL 7743 1203 84%`** — os dois códigos de saída gravados no log (`EXITCODE_TESTS=0`, `COV_EXITCODE=0`) e o piso de cobertura de 70% respeitado. O pulo é o de sempre e é de plataforma: `PermissoesDaChaveTeste` tem casos travados por sistema operacional (na esteira Linux são dois). Os 26 arquivos do lote congelado (25 de código e este manual) foram reconfirmados por SHA-256 depois do run, 26/26 iguais. **O pino nomeado para esta etapa está intacto:** `gaspar/messaging/config.py` continua `5d03b2b0b5cc35cbbee211eb92cabe064c0605cce1744157c0ee17f55cbee905`, medido na árvore, e nenhuma linha desse arquivo foi escrita nesta onda — nem no Android nem no manual. A divergência **com o que o contrato do PDV tem gravado** (`cd9a74798c9e…`, seccionado acima nesta mesma data) continua aberta e é pedido à parte: o `procedencia.json`, a lista de arquivos sujos e a linha do `SHA256SUMS` moram no repositório do PDV. Nada foi escrito fora das duas árvores do Gaspar nesta etapa. Os vizinhos medidos hoje têm sujeira de outras frentes: `caracore-pdv` limpo na ponta (0 linhas sujas), `caracore-eco` com 29, `caracore-cso-quarkus` com 4 e `caracore-wiki` com 3 — e parte do `mtime` do Eco é de hoje porque outra mão trabalha ali em paralelo, o que não é prova de que eu tenha encostado lá. Nada aqui tem commit, push, etiqueta ou merge. O Gradle foi rodado antes e já tinha terminado quando o Python começou: as duas réguas nunca dividiram a mesma CPU. Como este manual está na lista congelada, a edição que grava este parágrafo move um hash: o do próprio `.md`. Os 25 arquivos de código saem `IDENTICO` na reconfirmação — o placar de 834 é o do código, e nenhuma linha de Python foi escrita por esta edição.
 
 ### Fluxo no aplicativo
 
@@ -1022,9 +1385,14 @@ O estado fica em `data_dir()/update.json`:
 | `python tools/gaspar_channel.py monitor` | Confere o canal publicado (oficial e espelho) contra a release mais nova e os pacotes no ar; é o que a esteira agendada roda. |
 
 A configuração do canal fica em `release/channel.json` (repositório, prefixo de
-etiqueta, `key_id`, `min_supported`, `notes_url`, endereço do canal, endereço do
-espelho e padrões de asset). A ferramenta importa `gaspar.updates`, então o
-manifesto é provado com a mesma verificação que o aplicativo usa.
+etiqueta, `key_id`, `min_supported`, `notes_url`, `url_de_publicacao` — a origem
+onde a esteira escreve —, `url_de_gateway` — o espelho que o aplicativo tenta
+primeiro — e padrões de asset). Os dois nomes dizem **papel no ciclo de
+publicação**; a ordem de consulta do aplicativo mora em `gaspar.updates`, e é a
+trava `ConfigDoCanalTest` quem garante que a ficha e o código seguem apontando
+para os mesmos endereços. A ferramenta importa
+`gaspar.updates`, então o manifesto é provado com a mesma verificação que o
+aplicativo usa.
 
 ### Publicar uma versão
 
@@ -1090,7 +1458,12 @@ Em cada versão:
 Uma linha `mandatory: true` no texto da release marca a atualização como
 obrigatória; versões abaixo de `min_supported` também. Depois de publicar,
 ajuste `min_supported` em `release/channel.json`: o valor entra no próximo
-manifesto assinado.
+manifesto assinado — não no que acabou de sair. A release publicada sozinha não
+mexe no canal: `channel.yml` só roda por disparo manual e publica o manifesto
+**já assinado**. Enquanto o passo 4 não roda, o ar continua mostrando a versão
+anterior. O `latest.json` é asset da release (medido em 28/11/2026: na
+`gaspar-v1.7.4` o manifesto entrou como asset 10 segundos depois de a release ser
+publicada, às 18:04:45Z).
 
 Quem está na 1.7.0 instala a primeira versão com atualizador **uma vez, à mão**.
 A partir dela o aviso passa a funcionar sozinho. O passo a passo para quem usa o
@@ -1209,7 +1582,7 @@ Os testes de ponta a ponta abrem soquetes reais em `127.0.0.1`:
   PowerShell decodificado; pacote adulterado não fica no disco; reserva
   responde quando o principal cai; `min_supported` obriga a atualização.
 
-Cobertura medida em 12/11/2026 com `coverage` (327 testes unitários):
+Cobertura medida em 12/11/2026 com `coverage` (327 testes unitários) — **tabela histórica**: o total de hoje, medido em 29/11/2026 com 834 testes, é **84%** (`TOTAL 7743 1203`):
 
 | Camada | Cobertura |
 | --- | --- |
@@ -1304,8 +1677,9 @@ O script remove o magenta, recorta o mascote, suaviza a borda, desconta a franja
 
 ## Estado de validação desta versão
 
-- Testes automáticos: **332 testes** — 327 unitários (89 do painel, 59 da ponte de SMS, 43 do canal, 29 de lacunas do canal, 45 do núcleo, 20 do motor, 15 de rede e QR, 12 da rotina de release, 6 de ponta a ponta da ponte, 7 de ponta a ponta do canal e 2 de isolamento) e 5 do teste de fumaça —, aprovados na árvore local em 12/11/2026 com cobertura de **77%**; a esteira `gaspar.yml` executa os 327 unitários no Windows e, no Linux, sob `xvfb`, com piso de cobertura de 70% e o teste de fumaça no Linux; a esteira da etiqueta 1.7.4 passou nos dois sistemas.
-- Canal de atualização: **no ar**. O `latest.json` (3.344 bytes) da 1.7.4 foi assinado com a chave `gaspar-2026-11` e publicado na [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4). Medido em 13/11/2026: o gateway `api.caracore.com.br/releases/gaspar/latest.json` e o domínio `gaspar.caracore.com.br/latest.json` entregam os mesmos 3.344 bytes, e a assinatura confere com a chave pública em `assets/gaspar-update-public.pem` (`key_id` `gaspar-2026-11`, `min_supported` 1.7.0). A chave privada fica só no HD removível do responsável; a pública está versionada e dentro dos dois pacotes. Desde a 1.7.2 o canal consulta o gateway primeiro e deixa o domínio antigo como reserva.
+- Testes automáticos: **834 testes**, aprovados na árvore local do tronco `2480bbd` em 29/11/2026 (`OK`, 1 pulo de plataforma, 188,9 s) com cobertura de **84%** (`TOTAL 7743 1203`) e piso de 70%. A contagem cresceu desde a 1.7.4: a lista de 12/11/2026 abaixo é o histórico do dia em que foi medida, não o placar de hoje. A esteira `gaspar.yml` executa a suíte no Windows e, no Linux, sob `xvfb`, com o mesmo piso de cobertura; a esteira da etiqueta 1.7.4 passou nos dois sistemas.
+- Testes automáticos em 12/11/2026 (histórico): **332 testes** — 327 unitários (89 do painel, 59 da ponte de SMS, 43 do canal, 29 de lacunas do canal, 45 do núcleo, 20 do motor, 15 de rede e QR, 12 da rotina de release, 6 de ponta a ponta da ponte, 7 de ponta a ponta do canal e 2 de isolamento) e 5 do teste de fumaça —, aprovados na árvore local em 12/11/2026 com cobertura de **77%**.
+- Canal de atualização: **no ar**. O `latest.json` (3.344 bytes) da 1.7.4 foi assinado com a chave `gaspar-2026-11` e publicado na [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4). Medido em 13/11/2026: o gateway `api.caracore.com.br/releases/gaspar/latest.json` e o domínio `gaspar.caracore.com.br/latest.json` entregam os mesmos 3.344 bytes, e a assinatura confere com a chave pública em `assets/gaspar-update-public.pem` (`key_id` `gaspar-2026-11`, `min_supported` 1.7.0). A chave privada fica só no HD removível do responsável; a pública está versionada e dentro dos dois pacotes. Desde a 1.7.2 o canal consulta o gateway primeiro e deixa o domínio antigo como reserva. **Re-medido em 28/11/2026:** os dois endereços entregam os mesmos 3.344 bytes (sha256 começado em `51bfdf38`), `python tools/gaspar_channel.py monitor` passa e `prova --tag gaspar-v1.7.4 --tentativas 1` sai verde — inclusive o instalador baixado do manifesto.
 - Vigilância do canal: a esteira `canal-monitor.yml` roda a cada 6 horas e falha quando o canal sai do ar, perde a assinatura, diverge do espelho, fica atrás da release mais nova ou aponta para pacote ausente ou com tamanho diferente. O comando equivalente é `python tools/gaspar_channel.py monitor`; medido no ar e na esteira em 12/11/2026.
 - Atualização real de ponta a ponta (baixar, instalar em silêncio e reabrir): **não concluída**. O roteiro PowerShell foi validado por análise sintática e, em seguida, disparado pelo app no sandbox — sem sucesso, pelos dois defeitos descritos abaixo. O ciclo 1.7.0 → 1.7.1 foi medido em 12/11/2026 como reinstalação manual por cima: versão final 1.7.1, preferências e token preservados, canal consultado no primeiro minuto e desinstalação limpa. O ciclo automático 1.7.1 → 1.7.2 foi medido no mesmo sandbox em 12/11/2026 e **falhou** por dois defeitos do atualizador: a pasta de download não era criada e o processo que instala era encerrado junto com o aplicativo. Os dois foram corrigidos na 1.7.3 e cobertos por teste (o teste novo falha no código antigo com o mesmo `FileNotFoundError` que o app registrou), mas o ciclo automático ainda não foi reexecutado.
 - Janela **Celular / SMS**: validada no teste de fumaça com a ponte desligada; o pareamento real depende de um celular Android.

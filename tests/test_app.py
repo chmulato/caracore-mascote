@@ -20,6 +20,9 @@ from unittest import mock
 from gaspar import app as app_module
 from gaspar import updates
 from gaspar.messaging.config import MessagingConfig
+from gaspar.messaging.credentials import CredentialVault
+from gaspar.messaging.service import DB_FILENAME as MESSAGING_DB_FILENAME
+from gaspar.messaging.store import MessageStore
 from gaspar.messaging.transport import Health
 from gaspar.messaging.transports.android_lan import NOME_MOTORISTA as MEIO_CELULAR
 from gaspar.messaging.transports.factory import construir
@@ -1228,6 +1231,22 @@ class TelaDaBarraTests(PainelBase):
         # o celular continua reservado: ainda ha um programa usando-o
         self.assertIn("a ponte antiga esta cedida", self.app.msg_status_var["HUB"].get())
 
+    def test_codigo_novo_do_arquivo_ganha_linha_na_barra(self):
+        """Ink ou CSO ligado no arquivo aparece na tela sem esperar versao nova do mascote."""
+        self.gravar_e_ler(enabled=True, transports={"INK": MEIO_CELULAR, "loja de apoio": "x"})
+        self.assertEqual(["CSO", "HUB", "INK", "PDV"], sorted(self.app.msg_meio_var))
+        self.assertEqual(app_module._rotulo_meio(MEIO_CELULAR), self.app.msg_meio_var["INK"].get())
+        self.assertEqual(app_module._rotulo_meio(""), self.app.msg_meio_var["CSO"].get())
+        self.assertIn("Ink Agenda por ", self.app.msg_status_var["INK"].get())
+        self.assertIn("CaraCore CSO nao envia mensagens", self.app.msg_status_var["CSO"].get())
+        # as quatro linhas da tela nao viram quatro chaves no arquivo, e a chave
+        # torta que alguem digitou a mao sai limpa na primeira reescrita
+        self.app.msg_meio_var["CSO"].set(app_module._rotulo_meio("loopback"))
+        self.app._on_meio_change("CSO")
+        self.assertEqual(
+            {"CSO": "loopback", "INK": MEIO_CELULAR}, self.no_arquivo()["transports"]
+        )
+
     def test_ligar_a_barra_pelo_painel_sobe_o_motor_e_grava(self):
         config = self.gravar_e_ler(enabled=False)
         self.app.msg_enabled_var.set(True)
@@ -1474,6 +1493,531 @@ class TelaDaBarraTests(PainelBase):
     def test_o_primeiro_acesso_conferido_nao_aparece_antes_de_existir(self):
         self.gravar_e_ler(enabled=True, transports={"PDV": MEIO_CELULAR})
         self.assertIn("Nenhum teste de acesso ainda", self.app.msg_verificado_var.get())
+
+
+@unittest.skipUnless(TEM_TELA, "Tk precisa de tela (no Linux a esteira usa xvfb)")
+class AcessoDeProgramaTests(PainelBase):
+    """A janela que emite, gira e revoga o acesso de um programa da loja (lacuna G-1/G8).
+
+    O codigo da emissao existe desde a Alpha (``service.issue_credential``), mas nenhum
+    caminho de produto chamava: o lojista nao tinha onde obter a credencial. O que aqui
+    se amarra: abrir a janela nao emite nada; emitir exige a caixa marcada; as chaves
+    aparecem so na tela e cobertas; girar pede decisao e derruba o par antigo; revogar
+    tira do ar; fechar a janela esquece o texto sem desligar o acesso; com a barra
+    desligada nenhuma porta se abre; com ela ligada quem emite e o cofre vivo da barra;
+    a lista de programas nao depende mais de constante do codigo; e nenhum arquivo da
+    casa fica com o texto das chaves.
+    """
+
+    def setUp(self):
+        super().setUp()
+        for patch in (
+            mock.patch.object(app_module, "lan_ip", return_value="192.168.0.5"),
+            # nem a barra desligada deixa a 1.7 abrir porta dentro de um teste
+            mock.patch.object(app_module, "SmsHttpServer", servidor_falso()),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app.sms_bridge = FakeBridge()
+        self.app.sms_config = FakeSmsConfig(enabled=True)
+        self.arquivo = data_dir() / "messaging.json"
+        self.gravar()
+        self.abrir_painel_sms()
+
+    def gravar(self, **corpo) -> MessagingConfig:
+        dados = {"enabled": False, "transports": {}, "transport_settings": {}}
+        dados.update(corpo)
+        self.arquivo.write_text(json.dumps(dados), encoding="utf-8")
+        self.app._init_messaging()
+        return self.app.messaging_config
+
+    def no_arquivo(self) -> dict:
+        return json.loads(self.arquivo.read_text(encoding="utf-8"))
+
+    def abrir_acesso(self) -> dict:
+        self.app._abrir_janela_de_acesso()
+        self.pump()
+        return self.app._acesso_linhas
+
+    def habilitar(self, origem: str) -> None:
+        linhas = self.app._acesso_linhas[origem]
+        linhas["confirmar"].set(True)
+        self.app._liberar_botoes_de_acesso(origem)
+
+    def criar(self, origem: str) -> None:
+        """Marca a caixa e aperta o botao, como o lojista faz na frente da tela."""
+        linhas = self.app._acesso_linhas[origem]
+        self.assertEqual(0, int(linhas["criar"].instate(["disabled"])), "a caixa libera o botao")
+        linhas["criar"].invoke()
+        self.pump()
+
+    def acrescentar(self, codigo: str) -> None:
+        self.app._acesso_codigo_var.set(codigo)
+        self.app._acrescentar_programa_de_acesso()
+        self.pump()
+
+    def cofre(self) -> CredentialVault:
+        """Abre a fila de bancada por fora, para conferir o que o painel escreveu."""
+        vault = Vault.load_or_create(data_dir() / MESSAGING_KEY_FILENAME)
+        store = MessageStore(data_dir() / MESSAGING_DB_FILENAME, vault)
+        self.addCleanup(store.close)
+        return CredentialVault(store, vault)
+
+    # ---------------------------------------------------------------- o que a janela faz
+
+    def test_abrir_a_janela_nao_emite_nada(self):
+        linhas = self.abrir_acesso()
+        self.assertEqual({"PDV", "HUB", "INK", "CSO"}, set(linhas))
+        self.assertEqual({}, self.app._acesso_pares)
+        for origem in linhas:
+            self.assertFalse(self.cofre().describe()[origem]["emitida_em"], f"{origem} nao foi criado")
+        self.assertIn("ainda nao tem acesso criado", self.app._acesso_estado.get())
+
+    def test_o_botao_nasce_desligado_e_a_janela_recusa_emitir_sem_a_caixa(self):
+        self.abrir_acesso()
+        self.assertEqual(1, int(self.app._acesso_linhas["PDV"]["criar"].instate(["disabled"])))
+        with mock.patch.object(app_module.messagebox, "showinfo") as aviso:
+            self.app._emitir_acesso("PDV")
+        self.assertIn("Marque primeiro", aviso.call_args[0][1])
+        self.assertEqual({}, self.app._acesso_pares)
+        self.assertFalse(self.cofre().describe()["PDV"]["emitida_em"], "sem a caixa marcada nada e emitido")
+
+    def test_criar_o_acesso_emite_o_par_que_a_barra_usa(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        par = self.app._acesso_pares["PDV"]
+        self.assertTrue(par["token"] and par["secret"])
+        self.assertEqual("PDV", self.cofre().resolve(par["token"]))
+        self.assertEqual(par["secret"], self.cofre().secret_for("PDV"))
+        self.assertIn("acesso criado em", self.app._acesso_estado.get())
+        self.assertFalse(self.cofre().describe()["HUB"]["emitida_em"], "o vizinho nao foi tocado")
+
+    def test_a_tela_mostra_as_chaves_cobertas_e_so_mostrar_as_descobre(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        par = self.app._acesso_pares["PDV"]
+        for chave in ("token", "secret"):
+            slot = self.app._acesso_linhas["PDV"][chave]
+            self.assertEqual(par[chave], slot["texto"].get())
+            self.assertEqual("*", str(slot["entrada"].cget("show")), f"{chave} aparece coberto")
+            slot["mostrar"].set(True)
+            self.app._mostrar_chave(slot["entrada"], slot["mostrar"])
+            self.assertEqual("", str(slot["entrada"].cget("show")))
+            slot["mostrar"].set(False)
+            self.app._mostrar_chave(slot["entrada"], slot["mostrar"])
+            self.assertEqual("*", str(slot["entrada"].cget("show")))
+
+    def test_nem_os_arquivos_da_casa_nem_o_historico_guardam_o_texto_das_chaves(self):
+        antes = self.arquivo.read_text(encoding="utf-8")
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        par = self.app._acesso_pares["PDV"]
+        sujos = [
+            pasta.name
+            for pasta in data_dir().iterdir()
+            if pasta.is_file() and any(chave.encode("utf-8") in pasta.read_bytes() for chave in par.values())
+        ]
+        self.assertEqual([], sujos, "a fila so guarda o digesto do token e o segredo cifrado")
+        self.assertEqual(antes, self.arquivo.read_text(encoding="utf-8"), "criar acesso nao toca no arquivo")
+        historico = "\n".join(self.app._events_backlog) + "\n".join(self.app._system_backlog)
+        for chave in par.values():
+            self.assertNotIn(chave, historico)
+        self.assertTrue(any("Acesso criado para CaraCore PDV" in l for l in self.app._events_backlog))
+
+    def test_girar_pede_confirmacao_e_o_nao_mantem_o_par_antigo(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        velho = dict(self.app._acesso_pares["PDV"])
+        self.habilitar("PDV")
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=False) as pergunta:
+            self.criar("PDV")
+        self.assertEqual(1, pergunta.call_count, "trocar chave e decisao, nao efeito colateral")
+        self.assertIn("para de funcionar", pergunta.call_args[0][1])
+        self.assertEqual(velho, self.app._acesso_pares["PDV"], "negar nao emite nada")
+        self.assertEqual("PDV", self.cofre().resolve(velho["token"]))
+        self.assertIn("Nenhuma chave foi criada", self.app._acesso_estado.get())
+
+    def test_girar_com_confirmacao_derruba_o_par_antigo(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        velho = dict(self.app._acesso_pares["PDV"])
+        self.habilitar("PDV")
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=True):
+            self.criar("PDV")
+        novo = self.app._acesso_pares["PDV"]
+        self.assertNotEqual(velho["token"], novo["token"])
+        self.assertIsNone(self.cofre().resolve(velho["token"]), "o par antigo para de servir")
+        self.assertEqual("PDV", self.cofre().resolve(novo["token"]))
+        self.assertTrue(self.cofre().describe()["PDV"]["girada_em"], "a janela registra que o par girou")
+
+    def test_revogar_tira_o_acesso_do_ar_e_esquece_as_chaves(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        token = self.app._acesso_pares["PDV"]["token"]
+        self.assertEqual(0, int(self.app._acesso_linhas["PDV"]["revogar"].instate(["disabled"])))
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=True) as pergunta:
+            self.app._revogar_acesso("PDV")
+        self.assertIn("Revogar agora", pergunta.call_args[0][1])
+        self.assertIsNone(self.cofre().resolve(token), "sem credencial o pedido nao entra")
+        self.assertFalse(self.cofre().exists("PDV"))
+        self.assertEqual({}, self.app._acesso_pares)
+        self.assertIn("CaraCore PDV: ainda nao tem acesso criado", self.app._acesso_estado.get())
+        self.assertEqual(
+            1, int(self.app._acesso_linhas["PDV"]["revogar"].instate(["disabled"])), "nao ha o que revogar"
+        )
+        self.assertTrue(any("Acesso revogado para CaraCore PDV" in l for l in self.app._events_backlog))
+
+    def test_revogar_sem_confirmacao_nao_tira_nada_do_ar(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        token = self.app._acesso_pares["PDV"]["token"]
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=False):
+            self.app._revogar_acesso("PDV")
+        self.assertEqual("PDV", self.cofre().resolve(token))
+        self.assertEqual(token, self.app._acesso_pares["PDV"]["token"])
+
+    def test_fechar_a_janela_esquece_as_chaves_mas_mantem_o_acesso(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        self.assertTrue(self.app._acesso_pares)
+        token = self.app._acesso_pares["PDV"]["token"]
+        self.app._fechar_janela_de_acesso()
+        self.assertEqual({}, self.app._acesso_pares)
+        self.assertIsNone(self.app._acesso_window)
+        self.assertIsNone(self.app._acesso_estado)
+        self.assertEqual("PDV", self.cofre().resolve(token), "esquecer o texto nao desliga o programa")
+
+    def test_reabrir_a_janela_mostra_o_acesso_ja_criado(self):
+        self.abrir_acesso()
+        janela = self.app._acesso_window
+        self.app._abrir_janela_de_acesso()
+        self.assertIs(janela, self.app._acesso_window, "a mesma janela volta para frente, nao abre outra")
+        self.habilitar("PDV")
+        self.criar("PDV")
+        self.app._fechar_janela_de_acesso()
+        self.abrir_acesso()
+        self.assertIn("CaraCore PDV: acesso criado em", self.app._acesso_estado.get())
+        self.assertIn("CaraCore Hub: ainda nao tem acesso criado", self.app._acesso_estado.get())
+
+    def test_com_a_barra_desligada_a_emissao_nao_liga_o_motor_nem_abre_porta(self):
+        gravado = self.arquivo.read_text(encoding="utf-8")
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        self.assertIsNone(self.app.messaging_service, "criar acesso nao liga a barra")
+        self.assertEqual(gravado, self.arquivo.read_text(encoding="utf-8"), "o arquivo da barra nao muda")
+
+    def test_com_a_barra_ligada_quem_emite_e_o_cofre_vivo_dela(self):
+        vault = Vault.load_or_create(data_dir() / MESSAGING_KEY_FILENAME)
+        vivo = MessageStore(data_dir() / "barra-viva.db", vault)
+        self.addCleanup(vivo.close)
+        self.app.messaging_service = SimpleNamespace(credentials=CredentialVault(vivo, vault))
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        par = self.app._acesso_pares["PDV"]
+        self.assertEqual("PDV", CredentialVault(vivo, vault).resolve(par["token"]))
+        self.assertFalse(
+            (data_dir() / MESSAGING_DB_FILENAME).exists(), "com a barra ligada o painel nao abre fila paralela"
+        )
+
+    def test_copiar_usa_a_area_de_transferencia_e_a_falta_de_chaves_diz_na_tela(self):
+        self.abrir_acesso()
+        with mock.patch.object(self.root, "clipboard_clear"), mock.patch.object(
+            self.root, "clipboard_append"
+        ) as cola:
+            self.app._copiar_acesso("PDV", "token")
+        self.assertEqual([], cola.call_args_list)
+        self.assertIn("Nada para copiar ainda", self.app._acesso_estado.get())
+        self.habilitar("PDV")
+        self.criar("PDV")
+        par = self.app._acesso_pares["PDV"]
+        with mock.patch.object(self.root, "clipboard_clear") as limpa, mock.patch.object(
+            self.root, "clipboard_append"
+        ) as cola:
+            self.app._copiar_acesso("PDV", "token")
+            self.app._copiar_acesso("PDV", "secret")
+        self.assertEqual(2, limpa.call_count)
+        self.assertEqual([mock.call(par["token"]), mock.call(par["secret"])], cola.call_args_list)
+        self.assertIn("Chave de assinatura copiada", self.app._acesso_estado.get())
+
+    def test_a_area_de_transferencia_quebrada_nao_derruba_a_janela(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        with mock.patch.object(self.root, "clipboard_clear", side_effect=tk.TclError("sem X")), mock.patch.object(
+            self.root, "clipboard_append"
+        ):
+            self.app._copiar_acesso("PDV", "token")
+        self.assertIn("Digite a chave no programa", self.app._acesso_estado.get())
+
+    # ------------------------------------------------------- a lista nao e mais constante
+
+    def test_codigo_novo_no_arquivo_ganha_linha_na_janela_sem_versao_nova(self):
+        self.gravar(transports={"LAUDA": "loopback"})
+        linhas = self.abrir_acesso()
+        self.assertIn("LAUDA", linhas, "a porta aceita o codigo, a tela tem de mostrar")
+        self.habilitar("LAUDA")
+        self.criar("LAUDA")
+        self.assertEqual("LAUDA", self.cofre().resolve(self.app._acesso_pares["LAUDA"]["token"]))
+        self.assertIn("LAUDA: acesso criado em", self.app._acesso_estado.get())
+
+    def test_acrescentar_um_programa_poe_a_linha_dele_no_painel_com_canal_vazio(self):
+        self.abrir_acesso()
+        self.acrescentar("lauda")
+        config = self.app.messaging_config
+        self.assertEqual("", config.transport_for("LAUDA"), "entrar na lista nao escolhe canal")
+        self.assertEqual({"LAUDA": ""}, self.no_arquivo()["transports"])
+        self.assertIn("LAUDA", self.app._acesso_linhas)
+        self.assertIn("LAUDA", self.app.msg_meio_var, "o painel ganhou a linha do programa novo")
+        self.assertIn("LAUDA nao envia mensagens", self.app.msg_status_var["LAUDA"].get())
+        self.assertEqual("", self.app._acesso_codigo_var.get(), "o campo se limpa depois de acrescentar")
+        self.assertTrue(any("LAUDA acrescentado" in l for l in self.app._events_backlog))
+
+    def test_acrescentar_e_depois_criar_o_acesso_de_um_programa_novo(self):
+        self.abrir_acesso()
+        self.acrescentar("LAUDA")
+        self.habilitar("LAUDA")
+        self.criar("LAUDA")
+        par = self.app._acesso_pares["LAUDA"]
+        self.assertEqual("LAUDA", self.cofre().resolve(par["token"]))
+        self.assertFalse(self.cofre().exists("INK"), "os outros programas seguem como estavam")
+
+    def test_o_programa_nao_repete_e_a_chave_ja_criada_continua_na_tela(self):
+        self.abrir_acesso()
+        self.habilitar("PDV")
+        self.criar("PDV")
+        par = dict(self.app._acesso_pares["PDV"])
+        self.acrescentar("CSO")
+        self.assertIn("ja esta na lista desta janela", self.app._acesso_estado.get())
+        self.assertEqual({}, self.no_arquivo()["transports"], "repetir quem ja tem linha nao grava nada")
+        self.acrescentar("LAUDA")
+        self.assertIn("LAUDA", self.app._acesso_linhas, "a janela remonta com o programa novo")
+        self.assertEqual(
+            par["token"], self.app._acesso_linhas["PDV"]["token"]["texto"].get(), "remontar nao esconde a chave"
+        )
+        with mock.patch.object(self.root, "clipboard_clear"), mock.patch.object(
+            self.root, "clipboard_append"
+        ) as cola:
+            self.app._copiar_acesso("PDV", "token")
+        self.assertEqual([mock.call(par["token"])], cola.call_args_list, "a chave continua copiavel")
+
+    def test_codigo_fora_do_formato_nao_entra_na_lista(self):
+        self.abrir_acesso()
+        for codigo in ("1LAUDA", "lauda!", "A", "LAUDA 9999"):
+            with self.subTest(codigo=codigo), mock.patch.object(
+                app_module.messagebox, "showwarning"
+            ) as aviso:
+                self.acrescentar(codigo)
+            self.assertIn("Esse codigo nao serve", aviso.call_args[0][1])
+            self.assertNotIn(codigo.strip().upper(), self.app._acesso_linhas)
+        self.assertEqual({}, self.no_arquivo()["transports"], "nada foi gravado")
+        self.assertNotIn("LAUDA", self.app.msg_meio_var)
+
+    def test_o_disco_que_recusa_nao_deixa_programa_na_memoria(self):
+        config = self.app.messaging_config
+        self.abrir_acesso()
+        with mock.patch.object(config, "save", side_effect=OSError("disco cheio")):
+            self.acrescentar("LAUDA")
+        self.assertNotIn("LAUDA", config.transports, "o que o disco recusou nao fica na memoria")
+        self.assertNotIn("LAUDA", self.app._acesso_linhas)
+        self.assertNotIn("LAUDA", self.app.msg_meio_var)
+        self.assertIn("nao conseguiu gravar os ajustes", self.app._acesso_estado.get())
+        self.assertEqual({}, self.no_arquivo()["transports"])
+
+
+class ForaDoAlcancePainelTests(PainelBase):
+    """A chave "Liga fora de alcance" na barra do painel (onda e-mail, 29/11/2026).
+
+    O que aqui se amarra: a chave nasce desligada, ligar pede um sim e desligar nunca
+    pede, o que o disco recusou volta atras, a linha embaixo da chave diz pelo nome quem
+    esta parado, e nenhuma troca automatica de canal acontece pelas costas do lojista.
+    """
+
+    def setUp(self):
+        super().setUp()
+        ServicoMensagensFalso.criados = []
+        for patch in (
+            mock.patch.object(app_module, "MessagingService", ServicoMensagensFalso),
+            mock.patch.object(app_module, "lan_ip", return_value="192.168.0.5"),
+            mock.patch.object(app_module, "SmsHttpServer", servidor_falso()),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app.sms_bridge = FakeBridge()
+        self.app.sms_config = FakeSmsConfig(enabled=True)
+        self.arquivo = data_dir() / "messaging.json"
+        self.abrir_painel_sms()
+
+    def gravar_e_ler(self, **corpo) -> MessagingConfig:
+        dados = {"enabled": False, "transports": {}, "transport_settings": {}}
+        dados.update(corpo)
+        self.arquivo.write_text(json.dumps(dados), encoding="utf-8")
+        self.app._init_messaging()
+        return self.app.messaging_config
+
+    def no_arquivo(self) -> dict:
+        return json.loads(self.arquivo.read_text(encoding="utf-8"))
+
+    def bloco_no_arquivo(self) -> dict:
+        return self.no_arquivo()["transport_settings"].get(EmailBridgeDriver.name, {})
+
+    def test_a_chave_nasce_desligada_e_abrir_a_tela_nao_a_arma(self):
+        config = self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
+        self.assertIs(self.app.msg_alcance_var.get(), False)
+        self.assertIs(self._fora_do_alcance_ligado_da(config), False)
+        self.assertNotIn("fora_do_alcance", self.bloco_no_arquivo(), "a janela so abre, nao decide")
+
+    def test_ligar_a_chave_pede_um_sim_e_o_nao_nao_grava_nada(self):
+        config = self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=False) as pergunta:
+            self.app.msg_alcance_var.set(True)
+            self.app._on_fora_do_alcance()
+        self.assertEqual(1, pergunta.call_count, "ligar e a metade que pede")
+        self.assertIs(self._fora_do_alcance_ligado_da(config), False)
+        self.assertNotIn("fora_do_alcance", self.bloco_no_arquivo())
+        self.assertIs(self.app.msg_alcance_var.get(), False, "a tela volta ao que o arquivo diz")
+        self.assertFalse(any("Fora de alcance" in l for l in self.app._events_backlog))
+
+    def test_ligar_com_o_sim_grava_a_chave_e_registra_sem_segredo(self):
+        self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=True):
+            self.app.msg_alcance_var.set(True)
+            self.app._on_fora_do_alcance()
+        self.assertIs(self.bloco_no_arquivo().get("fora_do_alcance"), True)
+        self.assertTrue(any("Fora de alcance LIGADO" in l for l in self.app._events_backlog))
+        registro = self.app._events_backlog + self.app._system_backlog
+        self.assertTrue(all("password" not in l and "senha" not in l for l in registro), registro)
+
+    def test_desligar_a_chave_nao_pergunta_nada(self):
+        config = self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": EmailBridgeDriver.name},
+            transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
+        )
+        with mock.patch.object(app_module.messagebox, "askyesno") as pergunta:
+            self.app.msg_alcance_var.set(False)
+            self.app._on_fora_do_alcance()
+        self.assertEqual(0, pergunta.call_count, "fechar a saida nunca pede confirmacao")
+        self.assertIs(config.settings_for(EmailBridgeDriver.name)["fora_do_alcance"], False)
+        self.assertIs(self.bloco_no_arquivo()["fora_do_alcance"], False)
+        self.assertTrue(any("Fora de alcance desligado" in l for l in self.app._events_backlog))
+
+    def test_o_disco_que_recusa_devolve_a_chave_para_o_lugar(self):
+        config = self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=True), mock.patch.object(
+            MessagingConfig, "save", side_effect=OSError("protegido")
+        ):
+            self.app.msg_alcance_var.set(True)
+            self.app._on_fora_do_alcance()
+        self.assertIs(self._fora_do_alcance_ligado_da(config), False, "o que nao esta no disco nao fica na memoria")
+        self.assertIs(self.app.msg_alcance_var.get(), False)
+        self.assertNotIn("fora_do_alcance", self.bloco_no_arquivo())
+        self.assertTrue(any("Nao foi possivel salvar a barra" in l for l in self.app._system_backlog))
+
+    # ------------------------------------------------------- a linha que explica a chave
+
+    def test_a_linha_da_tela_diz_pelo_nome_quem_a_chave_segura(self):
+        self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name, "HUB": MEIO_CELULAR})
+        estado = self.app.msg_alcance_estado.get()
+        self.assertIn("CaraCore PDV escolheu a caixa de e-mail e esta parado", estado)
+        self.assertNotIn("CaraCore Hub", estado, "quem nao escolheu a caixa nao aparece na frase")
+        self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": EmailBridgeDriver.name, "HUB": MEIO_CELULAR},
+            transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
+        )
+        self.assertIn("Ligado. CaraCore PDV envia pela caixa de e-mail", self.app.msg_alcance_estado.get())
+
+    def test_a_chave_ligada_sem_programa_na_caixa_diz_que_nada_sai_por_ela(self):
+        self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": MEIO_CELULAR},
+            transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
+        )
+        self.assertIn("Nenhum programa escolheu a caixa de e-mail", self.app.msg_alcance_estado.get())
+
+    # ------------------------------------------------------------- as duas decisoes juntas
+
+    def test_escolher_a_caixa_oferece_a_chave_e_o_nao_deixa_o_canal_salvo(self):
+        config = self.gravar_e_ler(enabled=True, transports={})
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=False):
+            self.app.msg_meio_var["PDV"].set(app_module._rotulo_meio(EmailBridgeDriver.name))
+            self.app._on_meio_change("PDV")
+        self.assertEqual(EmailBridgeDriver.name, config.transport_for("PDV"), "o canal escolhido nao depende da chave")
+        self.assertIs(self._fora_do_alcance_ligado_da(config), False, "o nao nao arma a saida")
+        self.assertTrue(any("passa a enviar por Caixa de e-mail da loja" in l for l in self.app._events_backlog))
+
+    def test_escolher_a_caixa_e_dizer_sim_arma_na_mesma_entrada(self):
+        self.gravar_e_ler(enabled=True, transports={})
+        with mock.patch.object(app_module.messagebox, "askyesno", return_value=True):
+            self.app.msg_meio_var["PDV"].set(app_module._rotulo_meio(EmailBridgeDriver.name))
+            self.app._on_meio_change("PDV")
+        self.assertEqual(EmailBridgeDriver.name, self.no_arquivo()["transports"]["PDV"])
+        self.assertIs(self.bloco_no_arquivo()["fora_do_alcance"], True)
+        self.assertIs(self.app.msg_alcance_var.get(), True)
+
+    def test_a_chave_ja_ligada_nao_recebe_um_segundo_sim_por_cima_da_troca(self):
+        self.gravar_e_ler(
+            enabled=True,
+            transports={},
+            transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
+        )
+        with mock.patch.object(app_module.messagebox, "askyesno") as pergunta:
+            self.app.msg_meio_var["PDV"].set(app_module._rotulo_meio(EmailBridgeDriver.name))
+            self.app._on_meio_change("PDV")
+        self.assertEqual(0, pergunta.call_count, "ja decidido nao se decide de novo")
+
+    # ------------------------------------------------- nenhuma troca pelas costas do lojista
+
+    def test_a_chave_desligada_para_o_envio_mas_nao_realoca_o_canal(self):
+        config = self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
+        self.app._refresh_messaging_ui()
+        self.assertEqual(EmailBridgeDriver.name, config.transport_for("PDV"), "parado nao e realocado")
+        self.assertEqual(
+            app_module._rotulo_meio(EmailBridgeDriver.name), self.app.msg_meio_var["PDV"].get()
+        )
+        self.assertEqual({"PDV": EmailBridgeDriver.name}, self.no_arquivo()["transports"])
+
+    def test_o_gaspar_nao_escolhe_canal_por_nos_quem_o_arquivo_deixa_sem_canal(self):
+        config = self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": ""},
+            transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
+        )
+        self.app._refresh_messaging_ui()
+        self.assertEqual("", config.transport_for("PDV"))
+        self.assertEqual(app_module._rotulo_meio(""), self.app.msg_meio_var["PDV"].get())
+        self.assertEqual({"PDV": ""}, self.no_arquivo()["transports"], "a barra nao completa a escolha sozinha")
+
+    # ------------------------------------------------------------------- a janela de ajustes
+
+    def test_a_janela_de_ajustes_mostra_a_chave_com_o_que_o_arquivo_diz(self):
+        self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": EmailBridgeDriver.name},
+            transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True, "user": "loja@test.invalid"}},
+        )
+        self.app._open_meios_window()
+        self.pump()
+        campos = self.app._meio_campos[EmailBridgeDriver.name]
+        self.assertIs(campos["fora_do_alcance"].get(), True, "a janela repete o arquivo")
+        self.assertIs(campos["enabled"].get(), False, "as duas chaves sao independentes na tela")
+        campos["smtp_host"].set("smtp.novo.test.invalid")
+        self.app._salvar_meios()
+        self.assertIs(self.bloco_no_arquivo()["fora_do_alcance"], True, "salvar ajuste nao desarma a chave")
+
+    @staticmethod
+    def _fora_do_alcance_ligado_da(config: MessagingConfig) -> bool:
+        return bool(config.settings_for(EmailBridgeDriver.name).get("fora_do_alcance"))
 
 
 class AtualizacaoTests(PainelBase):

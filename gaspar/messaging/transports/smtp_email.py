@@ -20,6 +20,10 @@ Tres coisas deste modulo sao de proposito e valem a leitura:
   protocolos e na resolucao de nome para provar isso.
 * depois de uma entrega que nao deu para confirmar, o resultado e ``incerto``:
   a fila nunca reenvia sozinha, porque reenviar duplicaria o SMS do cliente.
+* sair da rede da loja custa duas decisoes, e nenhuma delas e do programa:
+  ``enabled`` diz que a caixa postal esta em uso e ``fora_do_alcance`` e a chave
+  que o operador sobe na tela para autorizar a mensagem a passar pela internet.
+  Sem as duas, a ponte recusa citando o nome da chave no motivo.
 
 As conexoes entram por fabricas (``smtp_factory``, ``imap_factory``,
 ``pop3_factory``). O produto usa as de verdade; os testes usam as de mentirinha
@@ -162,6 +166,8 @@ class EmailSettings:
     """Opcoes da ponte. O que e segredo chega aqui ja selado pelo cofre da fila."""
 
     enabled: bool = False
+    #: chave do operador: sem ela a caixa postal nao e tocada, mesmo ligada
+    fora_do_alcance: bool = False
     #: endereco da caixa postal da loja (a mesma que o celular le)
     user: str = ""
     #: senha de app, selada por ``Vault.seal``
@@ -188,6 +194,7 @@ class EmailSettings:
 
     def __post_init__(self) -> None:
         self.enabled = bool(self.enabled)
+        self.fora_do_alcance = bool(self.fora_do_alcance)
         for campo in (
             "user",
             "password_sealed",
@@ -245,6 +252,7 @@ class EmailSettings:
         """Forma gravavel: os segredos continuam selados."""
         return {
             "enabled": self.enabled,
+            "fora_do_alcance": self.fora_do_alcance,
             "user": self.user,
             "password_sealed": self.password_sealed,
             "bridge_key_sealed": self.bridge_key_sealed,
@@ -417,6 +425,11 @@ class EmailBridgeDriver(SmsTransportDriver):
         """Checagem local de proposito: sem abrir conexao com nada."""
         if not self.settings.enabled:
             return Health(False, "ponte de e-mail desligada na configuracao")
+        if not self.settings.fora_do_alcance:
+            return Health(
+                False,
+                "ligue a chave 'Liga fora de alcance' no painel: sem ela a mensagem nao sai da rede da loja",
+            )
         faltando = self.settings.faltando()
         if faltando:
             return Health(False, "ponte de e-mail incompleta: falta " + ", ".join(faltando))
@@ -438,9 +451,9 @@ class EmailBridgeDriver(SmsTransportDriver):
         try:
             cliente = self._conectar()
         except _Queda as queda:
-            return Health(False, queda.motivo)
+            return Health(False, self._razao(queda.motivo))
         except (MessagingError, ValueError, OSError) as exc:
-            return Health(False, str(exc)[:200])
+            return Health(False, self._razao(exc))
         _fechar(cliente)
         leitura = self.settings.protocolo_de_leitura
         if not leitura:
@@ -459,7 +472,7 @@ class EmailBridgeDriver(SmsTransportDriver):
         try:
             senha = self._senha()
         except MessagingError as exc:
-            return str(exc)[:180]
+            return self._razao(exc)
         cliente = None
         try:
             if protocolo == "imap":
@@ -474,7 +487,7 @@ class EmailBridgeDriver(SmsTransportDriver):
                 cliente.user(self.settings.user)  # type: ignore[attr-defined]
                 cliente.pass_(senha)  # type: ignore[attr-defined]
         except Exception as exc:  # a sonda nao derruba o painel: o que falha vira texto
-            return f"{protocolo.upper()}: {str(exc)[:150]}"
+            return self._razao(f"{protocolo.upper()}: {exc}")
         finally:
             # sair pelo verbo do proprio protocolo: IMAP nao tem quit, POP3 nao tem logout
             try:
@@ -486,7 +499,11 @@ class EmailBridgeDriver(SmsTransportDriver):
 
     @property
     def ligada(self) -> bool:
-        return bool(self.settings.enabled) and not self.settings.faltando()
+        return (
+            bool(self.settings.enabled)
+            and bool(self.settings.fora_do_alcance)
+            and not self.settings.faltando()
+        )
 
     def _senha(self) -> str:
         return self._abrir_segredo(self.settings.password_sealed, "a senha de app")
@@ -502,6 +519,31 @@ class EmailBridgeDriver(SmsTransportDriver):
             raise EmailBridgeError(f"o cofre da fila nao esta montado para abrir {nome}")
         return self._vault.open(selado)
 
+    def _razao(self, texto: object) -> str:
+        """O motivo que pode ir para a tela, para a saude e para o log: sem segredo.
+
+        Um servidor pode devolver no proprio erro o que recebeu na autenticao, e o
+        texto do servidor pode carregar metade de um emoji. A senha (crua e em
+        base64) e os segredos selados saem, e o que nao tem como virar UTF-8 vira
+        escape: a frase continua legivel e nunca derruba quem grava depois.
+        """
+        limpo = str(texto or "")
+        segredos: list[str] = [self.settings.password_sealed, self.settings.bridge_key_sealed]
+        try:
+            senha = self._senha()
+        except MessagingError:
+            senha = ""
+        if senha:
+            segredos += [senha, base64.b64encode(senha.encode("utf-8", "replace")).decode("ascii")]
+        for segredo in segredos:
+            if segredo:
+                limpo = limpo.replace(segredo, "***")
+        try:
+            limpo.encode("utf-8")
+        except UnicodeEncodeError:
+            limpo = limpo.encode("utf-8", "backslashreplace").decode("ascii")
+        return limpo[:200]
+
     # ------------------------------------------------------------------ envio
 
     def submit(self, message: Message) -> SubmitResult:
@@ -510,19 +552,25 @@ class EmailBridgeDriver(SmsTransportDriver):
             return unavailable(saude.reason or "ponte de e-mail indisponivel")
         try:
             envelope = selar_envelope(self._chave(), self._corpo_do_pedido(message))
+        except UnicodeEncodeError:
+            # emoji escrito pela metade nao tem como virar mensagem: recusa, nao maquia
+            return rejected("a mensagem tem caracteres que o celular nao aceita")
+        except (MessagingError, ValueError) as exc:
+            return rejected(self._razao(exc))
+        try:
             mail = self._mensagem(message, envelope)
             cliente = self._conectar()
         except (MessagingError, ValueError) as exc:
             # nada foi entregue ao servidor: a fila pode tentar de novo
-            return rejected(str(exc)[:200])
+            return rejected(self._razao(exc))
         except _Queda as queda:
-            return rejected(queda.motivo)
+            return rejected(self._razao(queda.motivo))
         try:
             self._entregar(cliente, mail)
         except _Queda as queda:
             if queda.etapa == ETAPA_ENTREGA:
-                return unknown(queda.motivo)
-            return rejected(queda.motivo)
+                return unknown(self._razao(queda.motivo))
+            return rejected(self._razao(queda.motivo))
         finally:
             _fechar(cliente)
         self.ultimo_erro = ""
@@ -600,10 +648,10 @@ class EmailBridgeDriver(SmsTransportDriver):
             chave = self._chave()
             brutos, cursor = self._ler_caixa()
         except MessagingError as exc:
-            self.ultimo_erro = str(exc)[:200]
+            self.ultimo_erro = self._razao(exc)
             return []
         except Exception as exc:  # o motorista nunca derruba a ronda
-            self.ultimo_erro = f"falha ao ler a caixa postal: {str(exc)[:180]}"
+            self.ultimo_erro = self._razao(f"falha ao ler a caixa postal: {exc}")
             return []
         replies: list[InboundReply] = []
         for identificador, bruto in brutos:
@@ -750,7 +798,8 @@ class EmailBridgeDriver(SmsTransportDriver):
         base = super().describe()
         base.update(
             {
-                "ligada": self.settings.enabled,
+                "ligada": self.ligada,
+                "fora_do_alcance": self.settings.fora_do_alcance,
                 "conta": self.settings.user,
                 "leitura": self.settings.protocolo_de_leitura,
                 "recados_da_ponte": self.recados_da_ponte,

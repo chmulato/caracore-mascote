@@ -393,6 +393,21 @@ class FilaBaseTeste(unittest.TestCase):
         self.assertEqual(self.store.counts("PDV")[STATUS_ENVIADO], 1)
         self.assertEqual(self.store.counts("HUB")[STATUS_ENVIADO], 1)
 
+    def test_uma_rodada_chega_na_origem_nova_da_familia(self):
+        # a ronda le a fila do banco: codigo que so existe no arquivo de origem
+        # (INK, LAUDA) e bombeado na passada seguinte, sem tocar no codigo da casa
+        driver = LoopbackTransportDriver()
+        self.registry.register(driver)
+        for origem in ("PDV", "INK", "LAUDA"):
+            self.registry.bind(origem, "loopback")
+        self.pedir(origem="PDV", externo="p")
+        self.pedir(origem="INK", externo="i")
+        self.pedir(origem="LAUDA", externo="l")
+        self.assertEqual(self.dispatcher.run_once(), 3)
+        for origem in ("PDV", "INK", "LAUDA"):
+            self.assertEqual(self.store.counts(origem)[STATUS_ENVIADO], 1, origem)
+        self.assertEqual(len(driver.submitted), 3)
+
     def test_pedido_nao_rouba_o_lugar_do_outro_na_fila(self):
         self.usar_motorista(self.loop)
         primeiro = self.pedir(externo="a", chave="a")

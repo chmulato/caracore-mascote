@@ -157,6 +157,13 @@ class AvaliacaoTest(unittest.TestCase):
         self.assertIsNone(updates.avaliar(self._manifesto(), "1.7.1"))
 
     @mock.patch.object(updates.sys, "platform", "win32")
+    def test_canal_nunca_rebaixa_a_maquina(self):
+        # Trava da limitacao documentada no manual: ha_versao_nova so e verdadeira
+        # quando a versao publicada e mais nova que a instalada. Retirar uma versao
+        # do ar nao devolve ninguem a anterior - quem ja atualizou fica onde esta.
+        self.assertIsNone(updates.avaliar(self._manifesto(), "2.0.0"))
+
+    @mock.patch.object(updates.sys, "platform", "win32")
     def test_versao_mais_nova_aponta_para_o_instalador(self):
         disponivel = updates.avaliar(self._manifesto(), "1.7.0")
         self.assertIsNotNone(disponivel)
