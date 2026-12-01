@@ -27,6 +27,7 @@ SPECS = (
 ARQUIVO_VERIFICADOR = RAIZ / "packaging" / "verifica_pacote.py"
 ARQUIVO_ISS = RAIZ / "packaging" / "windows" / "gaspar.iss"
 EMBALADOR_WINDOWS = RAIZ / "packaging" / "windows" / "build_windows.py"
+VERSAO_WINDOWS = RAIZ / "packaging" / "windows" / "version_info.txt"
 PACOTE_MENSAGERIA = "gaspar.messaging"
 
 
@@ -153,6 +154,25 @@ class VersaoDoInstaladorTest(unittest.TestCase):
     def test_o_embalador_le_a_versao_do_codigo(self):
         embalador = _modulo_embalador()
         self.assertEqual(updates.__version__, embalador.read_version())
+
+    def test_as_versoes_do_executavel_batem_com_o_codigo(self):
+        arvore = ast.parse(VERSAO_WINDOWS.read_text(encoding="utf-8"))
+        chamadas = [
+            no for no in ast.walk(arvore)
+            if isinstance(no, ast.Call) and isinstance(no.func, ast.Name)
+        ]
+        fixos = next(no for no in chamadas if no.func.id == "FixedFileInfo")
+        versao = tuple(int(parte) for parte in updates.__version__.split(".")) + (0,)
+        for campo in ("filevers", "prodvers"):
+            valor = next(arg.value for arg in fixos.keywords if arg.arg == campo)
+            self.assertEqual(versao, ast.literal_eval(valor))
+        strings = {
+            ast.literal_eval(no.args[0]): ast.literal_eval(no.args[1])
+            for no in chamadas
+            if no.func.id == "StringStruct"
+        }
+        for campo in ("FileVersion", "ProductVersion"):
+            self.assertEqual(".".join(map(str, versao)), strings[campo])
 
     def test_a_fallback_do_iss_bate_com_a_versao_do_codigo(self):
         texto = ARQUIVO_ISS.read_text(encoding="utf-8")
