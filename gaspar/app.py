@@ -149,6 +149,12 @@ def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
             ("descobrir", "Procurar o celular na rede da loja", "caixa", True),
             ("exigir_e2e", "So enviar mensagem que apenas o celular sabe abrir", "caixa", True),
             ("chave_celular", "Chave do celular (vem do pareamento)", "texto", ""),
+            (
+                "base_url",
+                "Endereco onde o celular devolve o comprovante (vazio = o do pareamento)",
+                "texto",
+                "",
+            ),
             ("segredo", "Segredo do pareamento", "senha", ""),
         ),
         CANAL_EMAIL: (
