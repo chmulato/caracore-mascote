@@ -1418,6 +1418,38 @@ class TelaDaBarraTests(PainelBase):
         self.assertIs(True, bloco["exigir_e2e"], "a exigencia de cifra nao se desliga sozinha")
         self.assertIs(False, bloco["ligada"])
 
+    def test_o_endereco_de_volta_digitado_monta_o_motorista(self):
+        """Sem endereco de volta o comprovante nao tem para onde voltar: a tela tem de ensinar.
+
+        A janela escreve texto e a barra e o motorista que convertem - por isso o caso
+        atravessa os tres: o que se digita, o que fica no arquivo e o que o canal monta.
+        """
+        self.gravar_e_ler(enabled=True, transports={"PDV": MEIO_CELULAR})
+        campos = self.abrir_ajustes()[MEIO_CELULAR]
+        self.assertEqual("", campos["base_url"].get(), "de fabrica ninguem ensina o endereco ao celular")
+        campos["base_url"].set("http://192.168.0.9:8766/")
+        self.app._salvar_meios()
+        bloco = self.no_arquivo()["transport_settings"][MEIO_CELULAR]
+        self.assertEqual("http://192.168.0.9:8766/", bloco["base_url"])
+        cofre = Vault.load_or_create(data_dir() / MESSAGING_KEY_FILENAME)
+        motorista = construir(MEIO_CELULAR, bloco, vault=cofre, home=data_dir())
+        self.assertEqual("http://192.168.0.9:8766", motorista.settings.base_url)
+
+    def test_a_janela_rele_o_endereco_de_volta_que_ja_esta_no_arquivo(self):
+        """Abrir e fechar sem tocar nao pode apagar o endereco que outra pessoa gravou."""
+        guardado = {"base_url": "http://192.168.0.9:8766", "descobrir": True}
+        self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": MEIO_CELULAR},
+            transport_settings={MEIO_CELULAR: dict(guardado)},
+        )
+        campos = self.abrir_ajustes()[MEIO_CELULAR]
+        self.assertEqual("http://192.168.0.9:8766", campos["base_url"].get())
+        self.app._salvar_meios()
+        bloco = self.no_arquivo()["transport_settings"][MEIO_CELULAR]
+        self.assertEqual("http://192.168.0.9:8766", bloco["base_url"])
+        self.assertIs(True, bloco["descobrir"])
+
     def test_a_janela_ajustes_reaproveita_a_que_ja_esta_aberta(self):
         self.gravar_e_ler(enabled=True)
         self.abrir_ajustes()
