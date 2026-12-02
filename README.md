@@ -283,6 +283,7 @@ versão que não instala nada, basta apagar o arquivo baixado.
 - **Segurança e privacidade do SMS:** [guia de privacidade](https://wiki.caracore.com.br/gaspar/privacidade.html)
 - **Atualização:** [página oficial](https://gaspar.caracore.com.br/atualizacao.html)
 - **BlackBox e telemetria:** [guia do BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html)
+- **Detalhes técnicos:** [guia técnico](manual-tecnico/tecnico.md)
 
 ## Licença e créditos
 

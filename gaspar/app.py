@@ -54,6 +54,7 @@ try:
     from .messaging.transport import Health
     from .messaging.transports.android_lan import NOME_MOTORISTA as CANAL_CELULAR
     from .messaging.transports.factory import construir as construir_meio
+    from .messaging.transports.factory import email_fallback_autorizado
     from .messaging.transports.factory import nomes_disponiveis
     from .messaging.transports.smtp_email import EmailBridgeDriver as CanalDeEmail
     from .messaging.vault import KEY_FILENAME as MESSAGING_KEY_FILENAME, Vault
@@ -161,7 +162,7 @@ def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
             ("enabled", "Esta caixa de e-mail esta ligada", "caixa", False),
             (
                 "fora_do_alcance",
-                "Liga fora de alcance: deixa a mensagem sair da rede da loja, pela internet",
+                "Autoriza e-mail quando o celular nao responder no Wi-Fi da loja",
                 "caixa",
                 False,
             ),
@@ -1056,11 +1057,11 @@ class GasparApp:
 
     def _pergunta_do_fora_do_alcance(self) -> str:
         return (
-            "Fora de alcance e o que deixa a mensagem sair da rede da loja.\n\n"
-            "Ligado, o pedido vai para o celular por onde ele estiver, passando pela "
-            "caixa de e-mail da loja, e a resposta volta pelo mesmo caminho.\n\n"
-            "Desligado, nada sai pelo e-mail: o celular so recebe quando esta na rede da "
-            "loja. Ligar agora?"
+            "Esta opcao autoriza o envio por e-mail fora da rede da loja. Se a origem "
+            "usar o celular pela rede local, o Gaspar tenta primeiro o Wi-Fi e so usa "
+            "o e-mail se o celular nao responder; cada pedido novo testa o Wi-Fi outra "
+            "vez. Se a origem escolher a caixa de e-mail, ela usa sempre esse canal.\n\n"
+            "Desligada, nada e enviado por e-mail. Ligar agora?"
         )
 
     def _on_fora_do_alcance(self) -> None:
@@ -1107,10 +1108,26 @@ class GasparApp:
             for origem in _origens_da_barra(config, self._msg_sondas.keys())
             if config.transport_for(origem) == CANAL_EMAIL
         ]
+        usando_wifi = [
+            origem
+            for origem in _origens_da_barra(config, self._msg_sondas.keys())
+            if config.transport_for(origem) == CANAL_CELULAR
+        ]
         nomes = ", ".join(_rotulo_origem(origem) for origem in escolhendo)
+        nomes_wifi = ", ".join(_rotulo_origem(origem) for origem in usando_wifi)
         if self._fora_do_alcance_ligado():
             if escolhendo:
                 estado.set(f"Ligado. {nomes} envia pela caixa de e-mail, por onde o celular estiver.")
+            elif usando_wifi and email_fallback_autorizado(config):
+                estado.set(
+                    f"Ligado. {nomes_wifi} tenta Wi-Fi primeiro; se o celular nao responder, "
+                    "tenta a caixa de e-mail. Cada pedido novo testa o Wi-Fi outra vez."
+                )
+            elif usando_wifi:
+                estado.set(
+                    f"Ligado, mas {nomes_wifi} ainda precisa de uma caixa de e-mail completa "
+                    "para usar o canal de reserva."
+                )
             else:
                 estado.set("Ligado. Nenhum programa escolheu a caixa de e-mail, entao nada sai por ela.")
             return
@@ -1118,6 +1135,8 @@ class GasparApp:
             estado.set(
                 f"Desligado. {nomes} escolheu a caixa de e-mail e esta parado: nada sai da rede da loja."
             )
+        elif usando_wifi:
+            estado.set(f"Desligado. {nomes_wifi} usa apenas o Wi-Fi da loja; nao ha envio por e-mail.")
         else:
             estado.set("Desligado. Nenhuma mensagem sai da rede da loja pela caixa de e-mail.")
 

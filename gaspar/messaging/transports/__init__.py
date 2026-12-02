@@ -50,6 +50,10 @@ class TransportRegistry:
             return None
         return self._drivers.get(name)
 
+    def driver_named(self, name: str) -> SmsTransportDriver | None:
+        """Localiza um motorista registrado sem mudar a escolha da origem."""
+        return self._drivers.get(str(name or "").strip())
+
     def names(self) -> list[str]:
         return sorted(self._drivers)
 

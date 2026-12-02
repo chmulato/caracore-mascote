@@ -44,7 +44,9 @@ from gaspar.messaging.transport import (
     unknown,
 )
 from gaspar.messaging.transports import TransportRegistry, UnknownTransport
+from gaspar.messaging.transports.android_lan import NOME_MOTORISTA as NOME_ANDROID_LAN
 from gaspar.messaging.transports.loopback import LoopbackTransportDriver
+from gaspar.messaging.transports.smtp_email import EmailBridgeDriver, EmailSettings
 from gaspar.messaging.vault import Vault
 
 NUMERO = "11988887777"
@@ -198,6 +200,7 @@ class RegistroTeste(unittest.TestCase):
         self.registry.register(self.loop)
         self.registry.bind("PDV", "loopback")
         self.assertIs(self.registry.driver_for("PDV"), self.loop)
+        self.assertIs(self.registry.driver_named("loopback"), self.loop)
         self.assertIsNone(self.registry.driver_for("HUB"))
         self.assertEqual(self.registry.bindings(), {"PDV": "loopback"})
         self.registry.bind("PDV", "")
@@ -415,6 +418,111 @@ class FilaBaseTeste(unittest.TestCase):
         self.dispatcher.run_once()
         self.assertEqual(self.store.get("PDV", primeiro.id).status, STATUS_ENVIADO)
         self.assertEqual(self.store.counts("PDV")[STATUS_FILA], 1)
+
+
+class ChaveamentoWiFiEmailTests(FilaBaseTeste):
+    class WiFi(LoopbackTransportDriver):
+        name = NOME_ANDROID_LAN
+        device_id = "celular-wifi"
+
+        def __init__(self, resultados):
+            super().__init__()
+            self.resultados = list(resultados)
+
+        def submit(self, message):
+            self.submitted.append(message)
+            return self.resultados.pop(0)
+
+    def email(self, resultado):
+        email = EmailBridgeDriver(
+            EmailSettings(
+                enabled=True,
+                fora_do_alcance=True,
+                user="loja@example.invalid",
+                password_sealed="selado",
+                bridge_key_sealed="selado",
+                smtp_host="smtp.example.invalid",
+                imap_host="imap.example.invalid",
+            )
+        )
+        email.tentativas = []
+
+        def enviar(message):
+            email.tentativas.append(message)
+            return resultado
+
+        email.submit = enviar
+        self.registry.register(email)
+        self.registry.bind("PDV", NOME_ANDROID_LAN)
+        return email
+
+    def test_perda_de_alcance_tenta_email_e_grava_o_meio_que_entregou(self):
+        wifi = self.WiFi([rejected("celular sem resposta em 192.168.0.40:49998")])
+        self.registry.register(wifi)
+        email = self.email(accepted("pedido escrito na caixa"))
+        message = self.pedir()
+
+        self.assertEqual(1, self.dispatcher.run_once())
+
+        atual = self.store.get("PDV", message.id)
+        self.assertEqual(STATUS_ENVIADO, atual.status)
+        self.assertEqual("smtp_email", atual.transport)
+        self.assertEqual(email.device_id, atual.device_id)
+        self.assertEqual(1, len(wifi.submitted))
+
+    def test_resultado_incerto_nao_faz_fallback_que_poderia_duplicar_sms(self):
+        wifi = self.WiFi([unknown("a conexao caiu depois do envio")])
+        self.registry.register(wifi)
+        email = self.email(accepted())
+        message = self.pedir()
+
+        self.dispatcher.run_once()
+
+        self.assertEqual(STATUS_INCERTO, self.store.get("PDV", message.id).status)
+        self.assertEqual("android_lan", self.store.get("PDV", message.id).transport)
+        self.assertEqual([], email.tentativas)
+
+    def test_recusa_de_negocio_nao_tenta_email(self):
+        wifi = self.WiFi([rejected("numero invalido")])
+        self.registry.register(wifi)
+        email = self.email(accepted())
+        message = self.pedir()
+
+        self.dispatcher.run_once()
+
+        self.assertEqual(STATUS_FILA, self.store.get("PDV", message.id).status)
+        self.assertEqual([], email.tentativas)
+
+    def test_pareamento_incompleto_nao_desvia_para_email(self):
+        wifi = self.WiFi([rejected("nao deve chegar ao envio")])
+        wifi.health = lambda: Health(False, "celular sem segredo de pareamento")
+        self.registry.register(wifi)
+        email = self.email(accepted())
+        message = self.pedir()
+
+        self.dispatcher.run_once()
+
+        self.assertEqual(STATUS_FILA, self.store.get("PDV", message.id).status)
+        self.assertEqual("android_lan", self.store.get("PDV", message.id).transport)
+        self.assertEqual([], wifi.submitted)
+        self.assertEqual([], email.tentativas)
+
+    def test_novo_tentativa_volta_a_priorizar_wifi_depois_de_email_recusado(self):
+        wifi = self.WiFi(
+            [rejected("celular nao encontrado na rede"), accepted("Wi-Fi voltou")]
+        )
+        self.registry.register(wifi)
+        email = self.email(rejected("servidor SMTP recusou"))
+        message = self.pedir()
+
+        self.dispatcher.run_once()
+        self.assertEqual(STATUS_FILA, self.store.get("PDV", message.id).status)
+        self.dispatcher.run_once()
+
+        atual = self.store.get("PDV", message.id)
+        self.assertEqual(STATUS_ENVIADO, atual.status)
+        self.assertEqual("android_lan", atual.transport)
+        self.assertEqual(2, len(wifi.submitted))
 
 
 class RespostasTeste(unittest.TestCase):
