@@ -20,7 +20,9 @@ Documentação para quem mantém, compila ou audita o Gaspar. O guia do usuário
 
 No Linux, instale também `python3-tk`, `libx11-6`, `libxext6`, `libxtst6` e `libxss1`.
 
-O aplicativo Android da pasta `android/` é Java, sem Kotlin, com minSdk 24, targetSdk 27, compileSdk 33, Gradle 7.5 e Android Gradle Plugin 7.4.2.
+O código do aplicativo Android e sua esteira ficam em [cararore-gasparzinho](https://github.com/chmulato/cararore-gasparzinho). O app é Java, sem Kotlin, com minSdk 24, targetSdk 27, compileSdk 33, Gradle 7.5 e Android Gradle Plugin 7.4.2.
+
+Separação concluída em 02/12/2026: os caminhos `android/...` nas medições históricas abaixo descrevem a árvore anterior e não arquivos atuais deste repositório.
 
 ## Arquitetura
 
@@ -146,7 +148,6 @@ O aplicativo Android da pasta `android/` é Java, sem Kotlin, com minSdk 24, tar
 │   ├── gaspar_channel.py          # init-key, sign, prova, check, monitor e verify
 │   └── make_assets.py
 ├── .github/workflows/
-│   ├── android.yml
 │   ├── canal-monitor.yml
 │   ├── channel.yml
 │   └── gaspar.yml
@@ -1133,7 +1134,9 @@ Aberta pelo dono em 21/11/2026, no fechamento da Fase Beta na `master` (`e314969
 
 **Material que só o dono tem (nada disto é comprável por código).**
 
-- Celular Android com chip físico e crédito, Android 7.0 ou mais novo (`minSdk 24` em `android/build.gradle:23`).
+Nota de 02/12/2026: o APK local de depuração citado no registro histórico abaixo foi removido após a migração.
+
+- Celular Android com chip físico e crédito, Android 7.0 ou mais novo (`minSdk 24` em `build.gradle:23` no [repositório Android](https://github.com/chmulato/cararore-gasparzinho)).
 - **O pacote 2.0 não está publicado.** A release pública para em `android-v1.7`; na árvore desta estação só existe o APK de teste `android/build/outputs/apk/debug/pdv-sms-enviar-2.0.apk`, assinado como depuração, porque a assinatura de release depende de `keystore.properties` que a máquina de build não tem (`android/build.gradle:34-50`, o bloco inteiro é condicionado por `if (hasSigning)`). Consequência medida: instalar esse pacote por cima do 1.7 publicado exige desinstalar o 1.7 antes (certificados diferentes), **e desinstalar apaga o pareamento do aparelho**. **(Re-derivado em 30/11/2026:)** a esteira **tem** os segredos e já produziu o pacote assinado — o rascunho `App Android 2.0` traz `pdv-sms-enviar-2.0-release.apk` (2.181.169 B, SHA-256 `f538042e…`), `.aab` (1.961.962 B, `7361cc7d…`), `CERT-FINGERPRINT-gaspar.txt` e `SHA256SUMS.txt`, e o APK **verifica** com `apksigner` (exit 0, esquema **v2**) sob o certificado `c2f09b23…f79ccb` (P-3). Continua valendo o que é desta máquina: o APK da variante release gerado localmente (`pdv-sms-enviar-2.0-release.apk`, 2.177.097 B, `7afbd71a…`) **não verifica** — `DOES NOT VERIFY  ERROR: Missing META-INF/MANIFEST.MF` —, ou seja, não é instalável.
 - O 1.7 publicado **já escuta a 49998** (`GatewayListenerService.java:39-40,125` está na etiqueta) mas **não tem a ponte de e-mail** — a varredura da etiqueta `android-v1.7` acha zero arquivos `Email*`/`Imap*`. Então a bancada do pilar e-mail depende do pacote local não publicado; a do pilar celular pode ser feita com o app que está no ar.
 - Caixa **Gmail** da loja com **senha de aplicativo** (não a senha da conta). O código selo o que receber e aceita qualquer texto (`smtp_email.py:167`); gerar a senha de app é passo do painel do Google, fora do Gaspar.

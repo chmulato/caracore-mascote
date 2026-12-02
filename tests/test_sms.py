@@ -9,7 +9,6 @@ import secrets
 import tempfile
 import time
 import unittest
-import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from pathlib import Path
@@ -471,36 +470,6 @@ class AbuseControlTests(unittest.TestCase):
                 bridge.stop()
             self.assertEqual(calls[0]["sequence"], 1)
             self.assertEqual(config.command_sequence, 1)
-
-
-class AndroidManifestTests(unittest.TestCase):
-    NS = "{http://schemas.android.com/apk/res/android}"
-    PERMISSAO = "br.com.caracore.pdv.sms.permission.SMS_INTERNAL"
-
-    def setUp(self):
-        caminho = (
-            Path(__file__).resolve().parents[1]
-            / "android"
-            / "src"
-            / "main"
-            / "AndroidManifest.xml"
-        )
-        self.root = ET.parse(caminho).getroot()
-
-    def test_envio_externo_esta_fechado(self):
-        for node in self.root.iter("activity"):
-            if node.get(self.NS + "name") == ".SendSmsActivity":
-                self.assertEqual(node.get(self.NS + "exported"), "false")
-                self.assertEqual(node.get(self.NS + "permission"), self.PERMISSAO)
-                return
-        self.fail("SendSmsActivity ausente do manifesto")
-
-    def test_permissao_interna_e_de_assinatura(self):
-        for node in self.root.iter("permission"):
-            if node.get(self.NS + "name") == self.PERMISSAO:
-                self.assertEqual(node.get(self.NS + "protectionLevel"), "signature")
-                return
-        self.fail("permissao interna ausente")
 
 
 class E2ETests(unittest.TestCase):

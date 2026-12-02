@@ -3,7 +3,8 @@ name: Portao
 # Checagem obrigatoria da master. Roda em todo pull request, sem filtro de
 # caminho, para que a regra de protecao nunca fique esperando um check que
 # nao foi disparado. Cobre chave privada no versionado e os testes unitarios;
-# o empacotamento continua nas esteiras por caminho (gaspar.yml, android.yml).
+# o empacotamento do Gaspar continua na esteira gaspar.yml; o app Android vive
+# na esteira do repositorio cararore-gasparzinho.
 
 on:
   pull_request:

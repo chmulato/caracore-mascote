@@ -19,15 +19,16 @@ Fluxo:
     python tools/gaspar_channel.py monitor
 
 ``--android-tag`` acrescenta ao mesmo manifesto o pacote do celular
-(``assets.android-apk``), lido da release Android da mesma loja. Sem essa opcao o
-manifesto e exatamente o de antes: o computador nao ve diferenca alguma, porque a
-escolha de pacote dele e por nome de plataforma.
+(``assets.android-apk``), lido da release Android no repositorio configurado em
+``android_repo``. Sem essa opcao o manifesto e exatamente o de antes: o computador
+nao ve diferenca alguma, porque a escolha de pacote dele e por nome de plataforma.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import binascii
 import hashlib
 import json
 import os
@@ -57,10 +58,9 @@ OBRIGATORIA = re.compile(r"(?im)^\s*mandatory\s*:\s*(true|sim|yes)\s*$")
 SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 VERSAO = re.compile(r"^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$")
 TAG_VERSAO = re.compile(r"^(?:gaspar-)?v?(\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.-]+)?)$")
-# O nome do pacote do celular dentro do manifesto: o mesmo pin de Android
-# (ManifestoDoCanal.ASSET) e do computador (updates._asset), que escolhe por plataforma.
+# O nome do pacote Android dentro do manifesto; o computador escolhe por plataforma.
 ASSET_ANDROID = "android-apk"
-# O nome do arquivo e ditado pelo android/build.gradle (outputFileName), nao inventado aqui.
+# O nome do arquivo e ditado pelo build.gradle Android versionado no repositorio separado.
 APK_PREFIXO = "pdv-sms-enviar-"
 APK_SUFIXO = "-release.apk"
 GRADLE_NOME = re.compile(r"""^\s*versionName\s+['"]([^'"]+)['"]""", re.MULTILINE)
@@ -221,24 +221,41 @@ def _sha_verificavel(nome: str, asset: dict, sidecar: dict) -> str:
 
 
 def _versoes_do_build_gradle(texto: str) -> tuple[str, int]:
-    """O versionName e o versionCode declarados no commit etiquetado."""
+    """O versionName e o versionCode declarados no build.gradle."""
     nome = GRADLE_NOME.search(texto)
     codigo = GRADLE_CODIGO.search(texto)
     if not nome or not codigo:
-        raise Falha("android/build.gradle sem versionName/versionCode legiveis")
+        raise Falha("build.gradle Android sem versionName/versionCode legiveis")
     return nome.group(1).strip(), int(codigo.group(1))
+
+
+def _texto_remoto(repo: str, caminho: str, ref: str) -> str:
+    endpoint = f"repos/{repo}/contents/{urllib.parse.quote(caminho, safe='/')}"
+    resposta = gh(["api", "--method", "GET", endpoint, "-f", f"ref={ref}"])
+    try:
+        dados = json.loads(resposta)
+    except ValueError as exc:
+        raise Falha(f"resposta invalida ao ler {repo}/{caminho}@{ref}") from exc
+    if not isinstance(dados, dict) or dados.get("encoding") != "base64":
+        raise Falha(f"{repo}/{caminho}@{ref} nao retornou conteudo base64")
+    conteudo = dados.get("content")
+    if not isinstance(conteudo, str):
+        raise Falha(f"{repo}/{caminho}@{ref} nao retornou conteudo")
+    try:
+        return base64.b64decode("".join(conteudo.split()), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError) as exc:
+        raise Falha(f"{repo}/{caminho}@{ref} nao contem texto UTF-8 base64 valido") from exc
 
 
 def asset_android(config: dict, tag: str) -> dict:
     """O pacote do celular, pronto para entrar em ``assets.android-apk``.
 
-    A release Android e outra etiqueta da mesma loja (``android-vX``), entao o nome
-    do arquivo nao se copia dela: ele e reconstruido a partir do ``versionName`` que
-    esta no commit etiquetado, que e a mesma fonte do ``outputFileName`` do
-    build.gradle. Pacote com outro nome, rascunho, prerelease ou soma nao
+    A release Android e publicada no repositorio separado (``android-vX``), entao o
+    nome do arquivo e reconstruido a partir do ``versionName`` no build.gradle
+    daquela etiqueta. Pacote com outro nome, rascunho, prerelease ou soma nao
     verificavel sao recusa, nao chute.
     """
-    repo = config["repo"]
+    repo = str(config.get("android_repo") or config["repo"])
     prefixo = str(config.get("android_tag_prefix") or "android-v")
     if not tag.startswith(prefixo):
         raise Falha(f"etiqueta do celular {tag} fora do padrao {prefixo}<versao>")
@@ -247,8 +264,8 @@ def asset_android(config: dict, tag: str) -> dict:
         raise Falha(f"{tag} ainda e rascunho: publique o APK antes de assinar o canal")
     if dados.get("isPrerelease"):
         raise Falha(f"{tag} esta marcada como pre-release; o canal so aceita versao estavel")
-    gradle = str(config.get("android_gradle") or "android/build.gradle")
-    nome, codigo = _versoes_do_build_gradle(git(["show", f"{tag}:{gradle}"]))
+    gradle = str(config.get("android_gradle") or "build.gradle")
+    nome, codigo = _versoes_do_build_gradle(_texto_remoto(repo, gradle, tag))
     ancora = f"{APK_PREFIXO}{nome}{APK_SUFIXO}"
     assets_gh = dados.get("assets") or []
     asset = next((item for item in assets_gh if str(item.get("name") or "") == ancora), None)
