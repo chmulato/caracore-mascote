@@ -22,6 +22,42 @@ public class ConfirmationRequestTest {
     }
 
     @Test
+    public void aceitaLimitesDePrazoEValorParaTodosOsTipos() {
+        for (String tipo : new String[]{"desconto", "cancelamento", "sangria"}) {
+            assertNull(pedido(tipo, 0L, "CX-1", 30).validar(AGORA));
+            assertNull(pedido(tipo, 10_000_000L, "CX-1", 900).validar(AGORA));
+        }
+    }
+
+    @Test
+    public void recusaValorNegativoEPrazosForaDosLimites() {
+        assertEquals("valor", pedido("desconto", -1L, "VENDA-10", 120).validar(AGORA));
+        assertEquals("prazo", pedido("desconto", 0L, "VENDA-10", 29).validar(AGORA));
+        assertEquals("prazo", pedido("desconto", 0L, "VENDA-10", 901).validar(AGORA));
+    }
+
+    @Test
+    public void respeitaLimitesDeIdentificadorReferenciaEMotivo() {
+        String id = repetir('i', 64);
+        String referencia = repetir('r', 64);
+        String motivo = repetir('m', 200);
+        assertNull(new ConfirmationRequest(id, "desconto", referencia, 0L, motivo,
+                AGORA + 30_000L, AGORA, "").validar(AGORA));
+        assertEquals("identificador", new ConfirmationRequest(id + "i", "desconto", referencia, 0L, motivo,
+                AGORA + 30_000L, AGORA, "").validar(AGORA));
+        assertEquals("referencia", new ConfirmationRequest(id, "desconto", referencia + "r", 0L, motivo,
+                AGORA + 30_000L, AGORA, "").validar(AGORA));
+        assertEquals("motivo", new ConfirmationRequest(id, "desconto", referencia, 0L, motivo + "m",
+                AGORA + 30_000L, AGORA, "").validar(AGORA));
+    }
+
+    private static String repetir(char caractere, int quantidade) {
+        char[] texto = new char[quantidade];
+        java.util.Arrays.fill(texto, caractere);
+        return new String(texto);
+    }
+
+    @Test
     public void recusaTipoDesconhecido() {
         assertEquals("tipo", pedido("estorno", 1500L, "VENDA-10", 120).validar(AGORA));
     }

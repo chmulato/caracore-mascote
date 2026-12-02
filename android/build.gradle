@@ -1,5 +1,10 @@
 plugins {
     id 'com.android.application' version '8.7.3'
+    id 'jacoco'
+}
+
+jacoco {
+    toolVersion = '0.8.12'
 }
 
 // Build na pasta build/ do projeto. Basta adicionar a pasta do projeto nas exclusões do Defender.
@@ -79,9 +84,82 @@ dependencies {
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.14.1'
     // O android.jar dos testes so tem esqueletos que estouram; a leitura do envelope
     // precisa do org.json de verdade para os testes da ponte rodarem na maquina.
     testImplementation 'org.json:json:20240303'
+}
+
+def classesDeProducao = fileTree(
+        dir: layout.buildDirectory.dir('intermediates/javac/debug/compileDebugJavaWithJavac/classes'),
+        excludes: ['**/R.class', '**/R$*.class', '**/BuildConfig.class', '**/Manifest.class', '**/Manifest$*.class']
+)
+def execucaoDeTestes = layout.buildDirectory.file('jacoco/testDebugUnitTest.exec')
+
+def conferirDadosDeCobertura = tasks.register('conferirDadosDeCobertura') {
+    dependsOn 'testDebugUnitTest'
+    doLast {
+        def teste = tasks.named('testDebugUnitTest').get()
+        if (!gradle.taskGraph.hasTask(teste) || teste.state.skipMessage in ['SKIPPED', 'NO-SOURCE']) {
+            throw new GradleException('Os testes unitarios precisam ser executados para verificar a cobertura.')
+        }
+        if (teste.filter.includePatterns || teste.filter.excludePatterns ||
+                teste.filter.commandLineIncludePatterns) {
+            throw new GradleException('A cobertura exige a suite unitaria completa, sem filtros de testes.')
+        }
+        def execucao = execucaoDeTestes.get().asFile
+        if (!execucao.isFile() || execucao.length() == 0) {
+            throw new GradleException('Dados JaCoCo dos testes unitarios ausentes ou vazios.')
+        }
+        if (classesDeProducao.isEmpty()) {
+            throw new GradleException('Classes de producao Android ausentes para medir a cobertura.')
+        }
+    }
+}
+
+def relatorioDeCobertura = tasks.register('jacocoDebugUnitTestReport', JacocoReport) {
+    dependsOn conferirDadosDeCobertura
+    executionData.from(execucaoDeTestes)
+    classDirectories.from(classesDeProducao)
+    sourceDirectories.from(files('src/main/java'))
+    reports {
+        xml.required = true
+        html.required = true
+        csv.required = false
+    }
+}
+
+tasks.register('jacocoDebugUnitTestCoverageVerification', JacocoCoverageVerification) {
+    dependsOn relatorioDeCobertura
+    executionData.from(execucaoDeTestes)
+    classDirectories.from(classesDeProducao)
+    sourceDirectories.from(files('src/main/java'))
+    doFirst {
+        def xml = relatorioDeCobertura.get().reports.xml.outputLocation.get().asFile
+        if (!xml.isFile()) {
+            throw new GradleException('Relatorio XML JaCoCo ausente.')
+        }
+        def parser = new groovy.xml.XmlSlurper(false, false, true)
+        parser.setFeature('http://apache.org/xml/features/nonvalidating/load-external-dtd', false)
+        def linhas = parser.parse(xml).counter.find { it.@type.text() == 'LINE' }
+        if (linhas == null) {
+            throw new GradleException('Relatorio JaCoCo sem contagem de linhas.')
+        }
+        def cobertas = linhas.@covered.text().toBigInteger()
+        def total = cobertas + linhas.@missed.text().toBigInteger()
+        if (total == 0 || cobertas * 5 <= total * 4) {
+            throw new GradleException("Cobertura de linhas deve ser maior que 80%: ${cobertas} de ${total}.")
+        }
+    }
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.8
+            }
+        }
+    }
 }
 
 // Renomeia app-release.aab -> pdv-sms-enviar-release.aab para o build.bat validar
