@@ -236,6 +236,78 @@ public class EmailBridgeTest {
     }
 
     @Test
+    public void parearDepoisNaoReprocessaEmailCujoUidJaFoiAvancado() throws Exception {
+        Bancada.CaixaFalsa caixa = new Bancada.CaixaFalsa()
+                .adicionar(7, pedidoDaPonte("HUB", "HUB", "hub-0001", CHAVE_HUB))
+                .atender();
+        Bancada.SaidaFalsa saida = new Bancada.SaidaFalsa();
+        MemoriaFalsa memoria = new MemoriaFalsa();
+        DespachoFalso despacho = new DespachoFalso();
+        CredenciaisFalsas credenciais = soPdv();
+        EmailBridge ponte = ponte(caixa, saida, memoria, despacho, credenciais);
+
+        assertEquals(0, ponte.lerCaixa());
+        credenciais.chaves.put("HUB", CHAVE_HUB);
+        assertEquals(0, ponte.lerCaixa());
+        assertTrue(despacho.chamadas.isEmpty());
+        assertTrue(caixa.falas.contains("a3 UID SEARCH UID 8:*"));
+        caixa.esperar(2);
+    }
+
+    @Test
+    public void recadoInvalidoNaoImpedePedidoValidoSeguinte() throws Exception {
+        Bancada.CaixaFalsa caixa = new Bancada.CaixaFalsa()
+                .adicionar(4, Bancada.recado(CAIXA_DO_GASPAR, "GASPAR PDV falso",
+                        "falso@gaspar.local", "corpo invalido!"))
+                .adicionar(5, pedidoDaPonte("PDV", "PDV", "pdv-0005", CHAVE_PDV))
+                .atender();
+        Bancada.SaidaFalsa saida = new Bancada.SaidaFalsa();
+        MemoriaFalsa memoria = new MemoriaFalsa();
+        DespachoFalso despacho = new DespachoFalso();
+        EmailBridge ponte = ponte(caixa, saida, memoria, despacho, soPdv());
+
+        assertEquals(1, ponte.lerCaixa());
+        assertEquals(1, ponte.corposSemAbertura());
+        assertEquals(5, memoria.ultimoUid);
+        assertEquals(1, despacho.chamadas.size());
+        assertEquals(1, memoria.fila.size());
+        caixa.esperar(1);
+    }
+
+    @Test
+    public void recusaDoDespachoProduzComprovanteDeFalha() throws Exception {
+        Bancada.CaixaFalsa caixa = new Bancada.CaixaFalsa()
+                .adicionar(4, pedidoDaPonte("PDV", "PDV", "pdv-0004", CHAVE_PDV))
+                .atender();
+        Bancada.SaidaFalsa saida = new Bancada.SaidaFalsa();
+        MemoriaFalsa memoria = new MemoriaFalsa();
+        DespachoFalso despacho = new DespachoFalso();
+        despacho.estado = EmailEnvelope.ESTADO_FALHOU;
+
+        assertEquals(1, ponte(caixa, saida, memoria, despacho, soPdv()).lerCaixa());
+        assertEquals(1, memoria.fila.size());
+        assertEquals("falhou", memoria.fila.get(0).estado);
+        assertEquals("pdv-0004", memoria.fila.get(0).referencia);
+        caixa.esperar(1);
+    }
+
+    @Test
+    public void despachoSemComprovanteNaoCriaOutroAviso() throws Exception {
+        Bancada.CaixaFalsa caixa = new Bancada.CaixaFalsa()
+                .adicionar(4, pedidoDaPonte("PDV", "PDV", "pdv-0004", CHAVE_PDV))
+                .atender();
+        Bancada.SaidaFalsa saida = new Bancada.SaidaFalsa();
+        MemoriaFalsa memoria = new MemoriaFalsa();
+        DespachoFalso despacho = new DespachoFalso();
+        despacho.estado = null;
+
+        assertEquals(0, ponte(caixa, saida, memoria, despacho, soPdv()).lerCaixa());
+        assertEquals(1, despacho.chamadas.size());
+        assertTrue(memoria.fila.isEmpty());
+        caixa.esperar(1);
+    }
+
+    @Test
     public void envelopeComOrigemTrocadaNaoPassa() throws Exception {
         // escrito com a chave do PDV e anunciado como PDV, mas o envelope diz HUB
         Bancada.CaixaFalsa caixa = new Bancada.CaixaFalsa()

@@ -69,6 +69,54 @@ defina GRADLE_89 antes de executar.
 O projeto usa Android Gradle Plugin 8.7.3, Gradle 8.9, compileSdk/targetSdk 35 e
 exige JDK 17 ou superior.
 
+### Testes unitarios de regressao
+
+Os testes em `src\test` executam na JVM, sem instalar o aplicativo no celular.
+Para executar todos, no diretorio `android`:
+
+```batch
+gradlew.bat testDebugUnitTest
+```
+
+Para exercitar somente as regras de despacho de SMS, confirmacao de operacoes e
+leitura do QR de pareamento:
+
+```batch
+gradlew.bat testDebugUnitTest --tests br.com.caracore.pdv.sms.SmsDispatchTest --tests br.com.caracore.pdv.sms.ConfirmationRequestTest --tests br.com.caracore.pdv.sms.SetupPayloadTest
+```
+
+Estes casos cobrem limites, duplicidade, falha e nova tentativa de SMS, alem
+de campos obrigatorios do QR. Nao substituem testes no emulador ou no aparelho,
+nem comprovam cobertura total. O Gradle configura o projeto antes de executar
+os testes e pode ler a configuracao local de assinatura; nao use esse comando
+quando o acesso a ela estiver proibido.
+
+O mapeamento entre as regras inventariadas, testes existentes e lacunas esta em
+[REGRAS-TESTES.md](REGRAS-TESTES.md).
+
+### Cobertura local com JaCoCo
+
+No diretorio `android`, execute:
+
+```batch
+gradlew.bat jacocoDebugUnitTestCoverageVerification
+```
+
+O comando executa `testDebugUnitTest`, gera os relatorios HTML e XML em
+`build\reports\jacoco\jacocoDebugUnitTestReport\` e falha quando a cobertura
+de linhas nao for **maior que 80%**. Falta de dados de execucao ou de classes
+de producao, omissao da tarefa de testes ou filtros de testes tambem causam
+falha. Para apenas gerar o relatorio completo, sem exigir o limite, use
+`gradlew.bat jacocoDebugUnitTestReport`.
+
+O denominador inclui todas as classes Java de producao da variante debug,
+inclusive telas e servicos; somente classes geradas `R`, `BuildConfig` e
+`Manifest` sao excluidas. Esta medicao considera apenas testes unitarios; nao
+inclui testes no emulador nem garante que todas as regras de negocio foram
+exercitadas. Consulte a matriz de regras para localizar as lacunas.
+Como os demais comandos Gradle deste projeto, a configuracao pode ler a
+configuracao local de assinatura.
+
 ### APK debug (teste e publicar-celular)
 
 ```batch

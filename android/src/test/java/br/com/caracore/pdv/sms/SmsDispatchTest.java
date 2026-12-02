@@ -3,7 +3,9 @@ package br.com.caracore.pdv.sms;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -33,6 +35,7 @@ public class SmsDispatchTest {
 
         int cotasConsumidas = 0;
         final List<String> registrados = new ArrayList<>();
+        final Set<String> idsConhecidos = new HashSet<>();
 
         @Override
         public boolean ativo() {
@@ -41,7 +44,7 @@ public class SmsDispatchTest {
 
         @Override
         public boolean jaConhecido(String jobId) {
-            return conhecido;
+            return conhecido || idsConhecidos.contains(jobId);
         }
 
         @Override
@@ -63,6 +66,10 @@ public class SmsDispatchTest {
         @Override
         public void registrar(String jobId, long sequencia) {
             registrados.add(jobId + "@" + sequencia);
+            idsConhecidos.add(jobId);
+            if (sequencia > 0) {
+                ultimaSequencia = sequencia;
+            }
         }
     }
 
@@ -140,6 +147,37 @@ public class SmsDispatchTest {
     }
 
     @Test
+    public void aceitaLimitesDeNumeroETexto() {
+        StringBuilder texto = new StringBuilder();
+        for (int i = 0; i < 480; i++) {
+            texto.append('x');
+        }
+        assertTrue(enviar("minimo", 1L, "1234567890", texto.toString()).ok());
+        assertTrue(enviar("maximo", 2L, "123456789012345", TEXTO).ok());
+        assertEquals(2, radio.enviadas.size());
+        assertEquals(2, fila.cotasConsumidas);
+    }
+
+    @Test
+    public void reenviarPedidoAceitoNaoConsomeNovaCotaNemAcionaRadio() {
+        assertTrue(enviar(" pedido-1 ", 10L, NUMERO, TEXTO).ok());
+        SmsDispatch.Ack repetido = enviar("pedido-1", 10L, NUMERO, TEXTO);
+        assertTrue(repetido.repetido());
+        assertEquals(1, radio.enviadas.size());
+        assertEquals(1, fila.cotasConsumidas);
+        assertEquals(1, fila.registrados.size());
+    }
+
+    @Test
+    public void sequenciaAntigaDeOutroPedidoNaoDisparaSms() {
+        assertTrue(enviar("primeiro", 10L, NUMERO, TEXTO).ok());
+        assertEquals("pedido repetido", enviar("outro", 9L, NUMERO, TEXTO).erro());
+        assertEquals(1, radio.enviadas.size());
+        assertEquals(1, fila.cotasConsumidas);
+        assertEquals(1, fila.registrados.size());
+    }
+
+    @Test
     public void pedidoJaConhecidoNaoSaiDuasVezes() {
         fila.conhecido = true;
         SmsDispatch.Ack ack = enviar(ID, 9L, NUMERO, TEXTO);
@@ -198,6 +236,18 @@ public class SmsDispatchTest {
         SmsDispatch.Ack ack = enviar(ID, 4L, NUMERO, TEXTO);
         assertFalse(ack.ok());
         assertEquals("falha ao processar o pedido", ack.erro());
+        assertEquals(1, fila.cotasConsumidas);
         assertTrue(fila.registrados.isEmpty());
+    }
+
+    @Test
+    public void depoisDeFalhaNoRadioMesmoPedidoPodeSerTentadoNovamente() {
+        radio.quebra = new IllegalStateException("radio ocupado");
+        assertFalse(enviar(ID, 4L, NUMERO, TEXTO).ok());
+        radio.quebra = null;
+        assertTrue(enviar(ID, 4L, NUMERO, TEXTO).ok());
+        assertEquals(2, fila.cotasConsumidas);
+        assertEquals(1, radio.enviadas.size());
+        assertEquals(1, fila.registrados.size());
     }
 }

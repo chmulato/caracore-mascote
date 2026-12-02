@@ -198,6 +198,21 @@ public class DescarregaApkTest {
         assertEquals("ja esta no celular conferido", 1, loja.aberturas.size());
     }
 
+    @Test
+    public void pacoteGuardadoComHashErradoEsubstituidoPeloConferido() throws Exception {
+        byte[] conteudo = "apk correto".getBytes(StandardCharsets.UTF_8);
+        File pasta = pasta();
+        File destino = new File(pasta, DescarregaApk.nomeDoPacote("2.1"));
+        Files.write(destino.toPath(), "apk antigo".getBytes(StandardCharsets.UTF_8));
+        ManifestoDoCanal.Pacote pacote = pacote("2.1", conteudo, urlDaLoja("2.1"), conteudo.length);
+        Loja loja = new Loja(conteudo);
+
+        File resultado = DescarregaApk.baixar(pacote, pasta, loja);
+        assertEquals(1, loja.aberturas.size());
+        assertEquals(destino, resultado);
+        assertTrue(DescarregaApk.confere(resultado, pacote.sha256));
+    }
+
     /** Um pacote nulo nunca e pedido: a tela so mostra o botao com anuncio conferido. */
     @Test
     public void semPacoteNAoHaOqueBaixar() throws Exception {
