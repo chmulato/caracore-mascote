@@ -16,8 +16,8 @@ você está usando o computador.
 | --- | --- |
 | Branch oficial | **master** |
 | Versão publicada do Gaspar | **1.7.4** |
-| Aplicativo do celular publicado | **1.7** |
-| Código Android | [caracore-gasparzinho](https://github.com/chmulato/caracore-gasparzinho) |
+| Aplicativo do celular | **Gasparzinho**, mantido em repositório separado |
+| Código e informações do Gasparzinho | [Repositório do aplicativo](https://github.com/chmulato/caracore-gasparzinho) |
 | Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
 | Licença | **MIT**, só para o código |
 | Plataformas | **Windows 10/11** e **Linux** |
@@ -30,15 +30,8 @@ Está publicado e funcionando agora:
 
 - **Gaspar 1.7.4** no computador — Windows, Linux e a versão que roda sem
   instalar nada.
-- **Aplicativo do celular 1.7** — o Gaspar aparece no aparelho, mostra o painel
-  do Wi-Fi da loja e deixa você confirmar uma operação do PDV na tela do
-  celular. A licença é digitada por você, o app não lê suas mensagens, não pede
-  liberação da economia de bateria e a confirmação só abre quando você toca no
-  aviso.
-
-O aplicativo **1.7** acompanha o Gaspar **1.7.1** ou mais novo. Quem ainda está
-no Gaspar **1.7.0** usa o aplicativo **1.2**. O que ainda não saiu fica em
-**O que vem na próxima versão**, mais abaixo.
+- **Aplicativo do celular:** o Gaspar conversa com o Gasparzinho, mantido e
+  atualizado em [repositório próprio](https://github.com/chmulato/caracore-gasparzinho).
 
 ## Baixar
 
@@ -49,9 +42,9 @@ Escolha o arquivo do sistema que você usa. O download começa ao clicar no link
 | Windows 10 ou 11 | `GasparSetup-1.7.4.exe` (31 MB) | [Baixar para Windows](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/GasparSetup-1.7.4.exe) |
 | Debian, Ubuntu, Mint e derivados | `gaspar_1.7.4_amd64.deb` (41 MB) | [Baixar para Linux](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/gaspar_1.7.4_amd64.deb) |
 | Qualquer outra distribuição Linux | `Gaspar-1.7.4-amd64.AppImage` (30 MB) | [Baixar a versão sem instalar](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/Gaspar-1.7.4-amd64.AppImage) |
-| Celular Android | Aplicativo **1.7** (2,0 MB) | [Baixar para o celular](https://github.com/chmulato/caracore-mascote/releases/tag/android-v1.7) |
+| Celular Android | Aplicativo Gasparzinho | [Ver o repositório do aplicativo](https://github.com/chmulato/caracore-gasparzinho) |
 
-Todas as versões ficam na página da
+Os arquivos para computador ficam na página da
 [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4).
 A página também traz a lista de conferência dos arquivos: se você não precisa
 conferir um download, pode ignorá-la.
@@ -136,8 +129,8 @@ fechado: só o computador da loja e o celular pareado conseguem abrir.
 Para usar, são três coisas:
 
 1. **Gaspar instalado** no computador.
-2. **Aplicativo do celular instalado** — na primeira abertura, aceite a permissão
-   de SMS e, no Android 13 ou mais novo, a de notificações.
+2. **Gasparzinho instalado** — siga as instruções do próprio aplicativo para
+   concluir o pareamento e autorizar o envio de SMS.
 3. **Celular e computador na mesma rede Wi-Fi**, com o Gaspar aberto.
 
 Depois disso: abra **Celular / SMS**, marque **Ponte ativa**, clique em
@@ -283,6 +276,7 @@ versão que não instala nada, basta apagar o arquivo baixado.
 - **Segurança e privacidade do SMS:** [guia de privacidade](https://wiki.caracore.com.br/gaspar/privacidade.html)
 - **Atualização:** [página oficial](https://gaspar.caracore.com.br/atualizacao.html)
 - **BlackBox e telemetria:** [guia do BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html)
+- **Detalhes técnicos:** [guia técnico](manual-tecnico/tecnico.md)
 
 ## Licença e créditos
 

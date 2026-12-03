@@ -29,6 +29,8 @@ from .transport import (
     SubmitResult,
 )
 from .transports import TransportRegistry
+from .transports.android_lan import NOME_MOTORISTA as NOME_ANDROID_LAN
+from .transports.smtp_email import EmailBridgeDriver
 
 MOTIVO_MEIO_OFF = "meio desligado ou sem aparelho"
 MOTIVO_RECUSA = "o meio recusou o pedido"
@@ -102,8 +104,41 @@ class Dispatcher:
             result = SubmitResult(OUTCOME_UNKNOWN, MOTIVO_EXCECAO, str(exc)[:64])
         if not isinstance(result, SubmitResult):
             result = SubmitResult(OUTCOME_UNKNOWN, MOTIVO_DESCONHECIDO)
+        if self._falha_de_alcance_wifi(driver, result):
+            reserva = self._email_de_reserva()
+            if reserva is not None:
+                try:
+                    result = reserva.submit(message)
+                except Exception as exc:
+                    result = SubmitResult(OUTCOME_UNKNOWN, MOTIVO_EXCECAO, str(exc)[:64])
+                if not isinstance(result, SubmitResult):
+                    result = SubmitResult(OUTCOME_UNKNOWN, MOTIVO_DESCONHECIDO)
+                driver = reserva
+                self._log(f"pedido {message.id} tentou e-mail apos perder o alcance Wi-Fi")
         self._apply(message, driver.name, result)
         return True
+
+    @staticmethod
+    def _falha_de_alcance_wifi(driver, result: SubmitResult) -> bool:
+        """Nao troca de canal por recusa de negocio nem por resultado incerto."""
+        if driver.name != NOME_ANDROID_LAN or result.outcome != OUTCOME_REJECTED:
+            return False
+        motivo = str(result.reason or "").lower()
+        return motivo == "celular nao encontrado na rede" or motivo.startswith("celular sem resposta em ")
+
+    def _email_de_reserva(self):
+        driver = self.registry.driver_named(EmailBridgeDriver.name)
+        if not isinstance(driver, EmailBridgeDriver):
+            return None
+        settings = driver.settings
+        if not (
+            settings.enabled
+            and settings.fora_do_alcance
+            and settings.protocolo_de_leitura
+            and self._health_of(driver).available
+        ):
+            return None
+        return driver
 
     def _health_of(self, driver) -> Health:
         try:
@@ -112,7 +147,7 @@ class Dispatcher:
             return Health(False, MOTIVO_EXCECAO, str(exc)[:200])
 
     def _apply(self, message: Message, transport: str, result: SubmitResult) -> None:
-        driver = self.registry.driver_for(message.origem)
+        driver = self.registry.driver_named(transport) or self.registry.driver_for(message.origem)
         device = str(getattr(driver, "device_id", "") or "")
         reason = str(result.reason or "")[:200]
         reference = str(result.reference or "")[:64]

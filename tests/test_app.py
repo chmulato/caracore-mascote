@@ -2019,13 +2019,34 @@ class ForaDoAlcancePainelTests(PainelBase):
         )
         self.assertIn("Ligado. CaraCore PDV envia pela caixa de e-mail", self.app.msg_alcance_estado.get())
 
-    def test_a_chave_ligada_sem_programa_na_caixa_diz_que_nada_sai_por_ela(self):
+    def test_a_chave_autoriza_email_de_reserva_mas_wifi_continua_prioritario(self):
+        self.gravar_e_ler(
+            enabled=True,
+            transports={"PDV": MEIO_CELULAR},
+            transport_settings={
+                MEIO_CELULAR: {"ligada": True},
+                EmailBridgeDriver.name: {
+                    "enabled": True,
+                    "fora_do_alcance": True,
+                    "user": "loja@example.invalid",
+                    "password_sealed": "selo-senha",
+                    "bridge_key_sealed": "selo-chave",
+                    "smtp_host": "smtp.example.invalid",
+                    "imap_host": "imap.example.invalid",
+                },
+            },
+        )
+        self.assertIn("tenta Wi-Fi primeiro", self.app.msg_alcance_estado.get())
+        self.assertIn("tenta a caixa de e-mail", self.app.msg_alcance_estado.get())
+        self.assertIn("testa o Wi-Fi outra vez", self.app.msg_alcance_estado.get())
+
+    def test_a_chave_ligada_sem_caixa_completa_avisa_que_reserva_nao_esta_pronta(self):
         self.gravar_e_ler(
             enabled=True,
             transports={"PDV": MEIO_CELULAR},
             transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
         )
-        self.assertIn("Nenhum programa escolheu a caixa de e-mail", self.app.msg_alcance_estado.get())
+        self.assertIn("precisa de uma caixa de e-mail completa", self.app.msg_alcance_estado.get())
 
     # ------------------------------------------------------------- as duas decisoes juntas
 

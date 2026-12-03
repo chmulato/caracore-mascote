@@ -16,7 +16,8 @@ Esta pagina fecha esse buraco e concentra as regras que precisam ficar juntas:
   trabalho de quem abriu o Gaspar.
 
 Nada aqui abre conexao: montar e ler ajuste e abrir selo. A rede aparece quando a
-fila pede um envio, e so para o motorista que alguma origem escolheu.
+fila pede um envio. O e-mail tambem pode ser montado como reserva do Wi-Fi,
+mas apenas com a caixa ligada, consentimento explicito e servidor de entrada.
 """
 
 from __future__ import annotations
@@ -111,9 +112,11 @@ def montar_registry(
     escolheu fica desligada e o motivo vai para o log. Assim um erro de digitacao no
     arquivo do Hub nao tira o PDV do ar.
     """
-    citados = tuple(getattr(config, "meios_citados", ()) or ())
+    citados = set(getattr(config, "meios_citados", ()) or ())
+    if email_fallback_autorizado(config):
+        citados.add(NOME_EMAIL)
     registrados: list[str] = []
-    for nome in citados:
+    for nome in sorted(citados):
         if nome in registry.names():
             continue
         ajustes = getattr(config, "settings_for", dict)(nome)
@@ -124,6 +127,30 @@ def montar_registry(
             continue
         registrados.append(nome)
     return registrados
+
+
+def email_fallback_autorizado(config: object) -> bool:
+    """O e-mail so pode ser reserva de Wi-Fi com consentimento e entrada configurada."""
+    if not _as_bool(getattr(config, "enabled", False), False):
+        return False
+    escolhas = getattr(config, "transports", {})
+    if not isinstance(escolhas, dict) or NOME_ANDROID_LAN not in escolhas.values():
+        return False
+    ajustes = getattr(config, "settings_for", dict)(NOME_EMAIL)
+    if not isinstance(ajustes, dict):
+        return False
+    return (
+        _as_bool(ajustes.get("enabled"), False)
+        and _as_bool(ajustes.get("fora_do_alcance"), False)
+        and all(
+            str(ajustes.get(campo) or "").strip()
+            for campo in ("user", "password_sealed", "bridge_key_sealed", "smtp_host")
+        )
+        and bool(
+            str(ajustes.get("imap_host") or "").strip()
+            or str(ajustes.get("pop3_host") or "").strip()
+        )
+    )
 
 
 # --------------------------------------------------------------------- internos

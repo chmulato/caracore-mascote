@@ -24,6 +24,7 @@ from gaspar.messaging.transports.factory import (
     ARQUIVO_ESTADO_EMAIL,
     MotoristaNaoMontavel,
     construir,
+    email_fallback_autorizado,
     montar_registry,
     nomes_disponiveis,
 )
@@ -242,6 +243,55 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         registry.bind("HUB", NOME_EMAIL)
         self.assertIs(registry.driver_for("PDV"), registry.driver_for("HUB"))
         self.assertIs(registry.driver_for("PDV").estado, registry.driver_for("HUB").estado)
+
+    def test_wifi_monta_email_de_reserva_so_com_consentimento_e_caixa_de_entrada(self):
+        config = MessagingConfig(
+            enabled=True,
+            transports={"PDV": NOME_ANDROID_LAN},
+            transport_settings={
+                NOME_EMAIL: {
+                    "enabled": True,
+                    "fora_do_alcance": True,
+                    "user": "loja@example.invalid",
+                    "password_sealed": self.selar(SENCA),
+                    "bridge_key_sealed": self.selar("chave-da-ponte"),
+                    "smtp_host": "smtp.example.invalid",
+                    "imap_host": "imap.example.invalid",
+                },
+                NOME_ANDROID_LAN: {"ligada": True},
+            },
+        )
+        registry = TransportRegistry()
+
+        self.assertTrue(email_fallback_autorizado(config))
+        self.assertEqual(
+            [NOME_ANDROID_LAN, NOME_EMAIL],
+            montar_registry(registry, config, vault=self.vault, home=self.home),
+        )
+        self.assertIsInstance(registry.driver_named(NOME_EMAIL), EmailBridgeDriver)
+        self.assertIsNone(registry.driver_for("PDV"), "montar nao troca a origem escolhida")
+
+    def test_wifi_nao_monta_email_de_reserva_sem_autorizacao_ou_leitura(self):
+        config = MessagingConfig(
+            enabled=True,
+            transports={"PDV": NOME_ANDROID_LAN},
+            transport_settings={
+                NOME_EMAIL: {
+                    "enabled": True,
+                    "fora_do_alcance": True,
+                    "user": "loja@example.invalid",
+                    "password_sealed": self.selar(SENCA),
+                    "bridge_key_sealed": self.selar("chave-da-ponte"),
+                    "smtp_host": "smtp.example.invalid",
+                }
+            },
+        )
+        registry = TransportRegistry()
+        self.assertFalse(email_fallback_autorizado(config))
+        self.assertEqual(
+            [NOME_ANDROID_LAN],
+            montar_registry(registry, config, vault=self.vault, home=self.home),
+        )
 
     def test_bloco_fora_de_objeto_e_descartado_na_leitura(self):
         config = MessagingConfig(
