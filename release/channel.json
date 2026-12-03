@@ -1,6 +1,6 @@
 {
   "repo": "chmulato/caracore-mascote",
-  "android_repo": "chmulato/cararore-gasparzinho",
+  "android_repo": "chmulato/caracore-gasparzinho",
   "tag_prefix": "gaspar-v",
   "android_tag_prefix": "android-v",
   "android_gradle": "build.gradle",

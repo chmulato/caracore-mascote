@@ -17,7 +17,7 @@ você está usando o computador.
 | Branch oficial | **master** |
 | Versão publicada do Gaspar | **1.7.4** |
 | Aplicativo do celular publicado | **1.7** |
-| Código Android | [cararore-gasparzinho](https://github.com/chmulato/cararore-gasparzinho) |
+| Código Android | [caracore-gasparzinho](https://github.com/chmulato/caracore-gasparzinho) |
 | Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
 | Licença | **MIT**, só para o código |
 | Plataformas | **Windows 10/11** e **Linux** |

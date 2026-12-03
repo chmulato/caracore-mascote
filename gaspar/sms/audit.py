@@ -35,6 +35,7 @@ ALLOWED_FIELDS = frozenset(
         "selado",
         "origem",
         "operador",
+        "metodo",
     }
 )
 

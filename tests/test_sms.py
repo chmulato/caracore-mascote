@@ -889,6 +889,76 @@ class ServerTests(unittest.TestCase):
         code, _ = self.request("POST", "/api/mobile/receipt", {"blob": blob})
         self.assertEqual(code, 400)
 
+    def decision_blob(self, payload: dict) -> str:
+        key = key_from_base64(self.config.shared_secret_b64)
+        return base64.b64encode(encrypt(key, json.dumps(payload).encode("utf-8"))).decode("ascii")
+
+    def decisoes_do_celular(self) -> list:
+        return [linha for linha in self.store.audit.entries(200) if linha.get("evento") == "decisao_celular"]
+
+    def test_confirmacao_registra_a_decisao_sem_pedir_token(self):
+        blob = self.decision_blob(
+            {"id": "PED-1", "status": "aprovado", "metodo": "biometria", "ts": int(time.time())}
+        )
+        code, data = self.request("POST", "/api/mobile/confirmacao", {"blob": blob})
+        self.assertEqual(code, 202)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["nova"])
+        self.assertEqual(data["id"], "PED-1")
+        self.assertEqual(len(self.decisoes_do_celular()), 1)
+        linha = self.decisoes_do_celular()[0]
+        self.assertEqual(linha["id"], "PED-1")
+        self.assertEqual(linha["status"], "aprovado")
+        self.assertEqual(linha["origem"], "celular")
+        self.assertEqual(linha["metodo"], "biometria")
+
+    def test_confirmacao_reenvio_do_celular_nao_duplica_a_trilha(self):
+        blob = self.decision_blob({"id": "PED-2", "status": "negado", "metodo": "usuario"})
+        code, data = self.request("POST", "/api/mobile/confirmacao", {"blob": blob})
+        self.assertEqual(code, 202)
+        self.assertTrue(data["nova"])
+        code, data = self.request("POST", "/api/mobile/confirmacao", {"blob": blob})
+        self.assertEqual(code, 202)
+        self.assertFalse(data["nova"])
+        self.assertEqual(len(self.decisoes_do_celular()), 1)
+        outra = self.decision_blob({"id": "PED-2", "status": "expirado", "metodo": "prazo"})
+        code, data = self.request("POST", "/api/mobile/confirmacao", {"blob": outra})
+        self.assertEqual(code, 202)
+        self.assertTrue(data["nova"])
+        self.assertEqual(len(self.decisoes_do_celular()), 2)
+
+    def test_confirmacao_recusa_claro_adulterado_ou_estado_inexistente(self):
+        code, _ = self.request(
+            "POST", "/api/mobile/confirmacao", {"id": "PED-3", "status": "aprovado"}
+        )
+        self.assertEqual(code, 400)
+        blob = self.decision_blob({"id": "PED-3", "status": "aprovado"})
+        code, _ = self.request("POST", "/api/mobile/confirmacao", {"blob": blob[:-8] + "AAAAAAAA"})
+        self.assertEqual(code, 400)
+        for payload in (
+            {"id": "PED-3", "status": "mais-ou-menos"},
+            {"status": "aprovado"},
+            {"id": "  ", "status": "aprovado"},
+            {"id": "PED-3"},
+        ):
+            code, data = self.request(
+                "POST", "/api/mobile/confirmacao", {"blob": self.decision_blob(payload)}
+            )
+            self.assertEqual(code, 400, payload)
+            self.assertFalse(data["ok"])
+        code, _ = self.request("POST", "/api/mobile/confirmacao", {"blob": "   "})
+        self.assertEqual(code, 400)
+        self.assertEqual(self.decisoes_do_celular(), [])
+
+    def test_confirmacao_nunca_e_rota_desconhecida(self):
+        """O celular descarta o que devolve 404/405: a porta da decisao tem de existir."""
+        code, _ = self.request(
+            "POST", "/api/mobile/confirmacao", {"blob": self.decision_blob({"id": "PED-4"})}
+        )
+        self.assertNotIn(code, (404, 405))
+        self.assertEqual(self.server.registrar_decisao("PED-4", "aprovado", "manual"), True)
+        self.assertEqual(self.server.registrar_decisao("PED-4", "aprovado", "manual"), False)
+
     def test_diagnostic_token_is_single_use(self):
         token = self.config.new_setup_token()
         self.config.save()
