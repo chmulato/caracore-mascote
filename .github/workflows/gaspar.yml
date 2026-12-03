@@ -4,6 +4,11 @@ name: Gaspar
 # publica os arquivos com impressão digital e prepara um rascunho de release.
 #
 # Etiquetas de release: gaspar-v1.7.0 (precisa bater com gaspar/__init__.py).
+#
+# Versões das ações: cada major abaixo é o mais baixo que já roda em Node.js 24
+# e ainda recebe correção. O Node 20 saiu dos executores do GitHub em 23/09/2026;
+# majors node24 exigem executor >= 2.327.1 (os executores hospedados usados aqui
+# são mais novos que isso).
 
 on:
   push:
@@ -48,12 +53,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Baixar o código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - name: Guardar cache do pip
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('requirements*.txt') }}
@@ -97,7 +102,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Baixar o código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -172,7 +177,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Guardar pacotes Linux
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gaspar-linux
           path: dist/linux
@@ -187,12 +192,12 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Baixar o código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - name: Preparar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.13'
           cache: pip
@@ -273,7 +278,7 @@ jobs:
           Get-Content dist/installer/SHA256SUMS.txt
 
       - name: Guardar pacotes Windows
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gaspar-windows
           path: |
@@ -293,13 +298,13 @@ jobs:
       contents: write
     steps:
       - name: Baixar pacotes Linux
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: gaspar-linux
           path: dist/linux
 
       - name: Baixar pacotes Windows
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: gaspar-windows
           path: dist/installer
