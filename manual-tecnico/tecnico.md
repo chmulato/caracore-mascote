@@ -20,7 +20,7 @@ Documentação para quem mantém, compila ou audita o Gaspar. O guia do usuário
 
 No Linux, instale também `python3-tk`, `libx11-6`, `libxext6`, `libxtst6` e `libxss1`.
 
-O código do aplicativo Android e sua esteira ficam em [cararore-gasparzinho](https://github.com/chmulato/cararore-gasparzinho). O app é Java, sem Kotlin, com minSdk 24, targetSdk 27, compileSdk 33, Gradle 7.5 e Android Gradle Plugin 7.4.2.
+O código do aplicativo Android e sua esteira ficam em [caracore-gasparzinho](https://github.com/chmulato/caracore-gasparzinho). O app é Java, sem Kotlin, com minSdk 24, targetSdk 27, compileSdk 33, Gradle 7.5 e Android Gradle Plugin 7.4.2.
 
 Separação concluída em 02/12/2026: os caminhos `android/...` nas medições históricas abaixo descrevem a árvore anterior e não arquivos atuais deste repositório.
 
@@ -421,6 +421,7 @@ Escuta em `0.0.0.0:<porta_http>` (padrão 8766). Autenticação por `X-Api-Token
 | `POST /api/mobile/diagnostic` | Recebe o diagnóstico do celular no pareamento (token de setup) e a chave pública. |
 | `POST /api/mobile/key` | Celular já pareado publica a chave pública; blob AES-GCM com a chave do pareamento. |
 | `POST /api/mobile/receipt` | Recebe o comprovante do celular (blob AES-GCM com a chave do pareamento). |
+| `POST /api/mobile/confirmacao` | Recebe a decisão do lojista sobre um pedido de confirmação (blob AES-GCM com a chave do pareamento) e a grava na trilha de auditoria. |
 
 `POST /api/sms` e `GET /api/sms*` só são aceitos de `127.0.0.1`/`::1`; pedido vindo da rede recebe `403`. O `POST` também exige a assinatura `X-Gaspar-Signature` (HMAC-SHA256 de `método\ncaminho\ntimestamp\nnonce\nsha256(corpo)`, com `X-Gaspar-Timestamp` e `X-Gaspar-Nonce`), tolerância de 60 s e nonce de uso único por 10 min.
 
@@ -429,6 +430,8 @@ Códigos de `POST /api/sms`: `202` aceito, `400` número/mensagem/modelo inváli
 O conteúdo é sempre um modelo: `template: "venda_confirmada"` com `variaveis: {"venda": "123", "total": "19,90"}` (o total é opcional). Texto livre é recusado enquanto `only_templates` estiver ligado. O envio de teste do painel é a única exceção, e é marcado como `origem: "painel"` na auditoria.
 
 Códigos de `POST /api/mobile/receipt`: `202` comprovante aplicado, `400` blob ausente, adulterado ou com estado inválido, `404` pedido desconhecido.
+
+Códigos de `POST /api/mobile/confirmacao`: `202` decisão registrada na trilha (`nova: true` na primeira vez, `nova: false` quando o celular reenviou a mesma resposta), `400` blob ausente, adulterado, sem identificador ou com estado fora de `aprovado`/`negado`/`expirado`. A rota nunca devolve `404` nem `405`: o aplicativo do celular trata esses dois códigos como "o computador não recebe decisões por aqui" e para de tentar, então uma resposta momentânea do Gaspar tem de continuar sendo `400` ou um erro de servidor.
 
 Exemplo de chamada do PDV (o mesmo cálculo está em `gaspar/sms/signing.py`):
 
@@ -1136,7 +1139,7 @@ Aberta pelo dono em 21/11/2026, no fechamento da Fase Beta na `master` (`e314969
 
 Nota de 02/12/2026: o APK local de depuração citado no registro histórico abaixo foi removido após a migração.
 
-- Celular Android com chip físico e crédito, Android 7.0 ou mais novo (`minSdk 24` em `build.gradle:23` no [repositório Android](https://github.com/chmulato/cararore-gasparzinho)).
+- Celular Android com chip físico e crédito, Android 7.0 ou mais novo (`minSdk 24` em `build.gradle:23` no [repositório Android](https://github.com/chmulato/caracore-gasparzinho)).
 - **O pacote 2.0 não está publicado.** A release pública para em `android-v1.7`; na árvore desta estação só existe o APK de teste `android/build/outputs/apk/debug/pdv-sms-enviar-2.0.apk`, assinado como depuração, porque a assinatura de release depende de `keystore.properties` que a máquina de build não tem (`android/build.gradle:34-50`, o bloco inteiro é condicionado por `if (hasSigning)`). Consequência medida: instalar esse pacote por cima do 1.7 publicado exige desinstalar o 1.7 antes (certificados diferentes), **e desinstalar apaga o pareamento do aparelho**. **(Re-derivado em 30/11/2026:)** a esteira **tem** os segredos e já produziu o pacote assinado — o rascunho `App Android 2.0` traz `pdv-sms-enviar-2.0-release.apk` (2.181.169 B, SHA-256 `f538042e…`), `.aab` (1.961.962 B, `7361cc7d…`), `CERT-FINGERPRINT-gaspar.txt` e `SHA256SUMS.txt`, e o APK **verifica** com `apksigner` (exit 0, esquema **v2**) sob o certificado `c2f09b23…f79ccb` (P-3). Continua valendo o que é desta máquina: o APK da variante release gerado localmente (`pdv-sms-enviar-2.0-release.apk`, 2.177.097 B, `7afbd71a…`) **não verifica** — `DOES NOT VERIFY  ERROR: Missing META-INF/MANIFEST.MF` —, ou seja, não é instalável.
 - O 1.7 publicado **já escuta a 49998** (`GatewayListenerService.java:39-40,125` está na etiqueta) mas **não tem a ponte de e-mail** — a varredura da etiqueta `android-v1.7` acha zero arquivos `Email*`/`Imap*`. Então a bancada do pilar e-mail depende do pacote local não publicado; a do pilar celular pode ser feita com o app que está no ar.
 - Caixa **Gmail** da loja com **senha de aplicativo** (não a senha da conta). O código selo o que receber e aceita qualquer texto (`smtp_email.py:167`); gerar a senha de app é passo do painel do Google, fora do Gaspar.

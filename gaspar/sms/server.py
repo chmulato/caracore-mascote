@@ -8,12 +8,18 @@ import json
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 from . import signing
 from .bridge import BridgeError, InvalidMessage, QueueFull, RateLimited
 from .crypto import decrypt, key_from_base64
+
+#: Os tres estados que o celular sabe mandar (ConfirmationActivity do app Android).
+DECISAO_VALIDA = frozenset({"aprovado", "negado", "expirado"})
+#: Quantas decisoes lembrar para nao repetir linha na trilha quando o celular reenvia.
+DECISOES_GUARDADAS = 200
 
 
 def is_loopback_address(address: object) -> bool:
@@ -48,6 +54,9 @@ class SmsHttpServer:
         #: motivo de o celular estar cedido a outro motorista; vazio = a 1.7 envia
         self.send_blocker = send_blocker
         self.nonces = signing.NonceCache(config.nonce_ttl_seconds)
+        #: decisoes ja gravadas neste processo, da mais antiga para a mais nova
+        self._decisoes: OrderedDict[tuple, bool] = OrderedDict()
+        self._decisoes_lock = threading.Lock()
         bind_port = config.http_port if port is None else port
         self._httpd = ThreadingHTTPServer((host, bind_port), _Handler)
         self._httpd.app = self
@@ -77,6 +86,28 @@ class SmsHttpServer:
             return bool(self.on_receipt(blob))
         except Exception:
             return False
+
+    def registrar_decisao(self, pedido_id: str, status: str, metodo: str) -> bool:
+        """Grava a decisao do lojista na trilha de auditoria. False = ja estava gravada.
+
+        O comprovante diz em que deu um envio; a decisao diz o que a pessoa respondeu
+        ao pedido de confirmacao. Vao os dois para a mesma trilha sem conteudo
+        (``gaspar/sms/audit.py``), onde numero, texto e endereco nunca aparecem. O
+        reenvio do celular nao duplica a linha enquanto este processo viver.
+        """
+        chave = (pedido_id, status)
+        with self._decisoes_lock:
+            if chave in self._decisoes:
+                self._decisoes.move_to_end(chave)
+                return False
+            self._decisoes[chave] = True
+            while len(self._decisoes) > DECISOES_GUARDADAS:
+                self._decisoes.popitem(last=False)
+        self.bridge.store.audit.record(
+            "decisao_celular", id=pedido_id, status=status, origem="celular", metodo=metodo
+        )
+        self.log(f"Decisao do celular registrada: {pedido_id} = {status}.")
+        return True
 
     @property
     def port(self) -> int:
@@ -330,6 +361,38 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(404, {"ok": False, "error": "pedido nao encontrado"})
             else:
                 self._send(202, {"ok": True, "status": job.status})
+            return
+
+        if path == "/api/mobile/confirmacao":
+            raw = self._read_body()
+            body = self._parse_json(raw) if raw is not None else None
+            if body is None:
+                self._send(400, {"ok": False, "error": "corpo invalido"})
+                return
+            blob = body.get("blob")
+            if not isinstance(blob, str) or not blob.strip():
+                self._send(400, {"ok": False, "error": "decisao ausente"})
+                return
+            try:
+                clear = decrypt(
+                    key_from_base64(self.app.config.shared_secret_b64),
+                    base64.b64decode(blob.strip(), validate=True),
+                )
+                pedido = json.loads(clear.decode("utf-8"))
+            except Exception:
+                self._send(400, {"ok": False, "error": "decisao invalida"})
+                return
+            if not isinstance(pedido, dict):
+                self._send(400, {"ok": False, "error": "decisao invalida"})
+                return
+            pedido_id = str(pedido.get("id") or "").strip()
+            status = str(pedido.get("status") or "").strip()
+            metodo = str(pedido.get("metodo") or "").strip()
+            if not pedido_id or status not in DECISAO_VALIDA:
+                self._send(400, {"ok": False, "error": "decisao invalida"})
+                return
+            nova = self.app.registrar_decisao(pedido_id, status, metodo)
+            self._send(202, {"ok": True, "id": pedido_id, "status": status, "nova": nova})
             return
 
         if path == "/api/mobile/key":

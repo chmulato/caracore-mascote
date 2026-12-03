@@ -4,7 +4,7 @@ name: Portao
 # caminho, para que a regra de protecao nunca fique esperando um check que
 # nao foi disparado. Cobre chave privada no versionado e os testes unitarios;
 # o empacotamento do Gaspar continua na esteira gaspar.yml; o app Android vive
-# na esteira do repositorio cararore-gasparzinho.
+# na esteira do repositorio caracore-gasparzinho.
 
 on:
   pull_request:

@@ -63,6 +63,10 @@ ASSET_ANDROID = "android-apk"
 # O nome do arquivo e ditado pelo build.gradle Android versionado no repositorio separado.
 APK_PREFIXO = "pdv-sms-enviar-"
 APK_SUFIXO = "-release.apk"
+# O caminho que o aplicativo aceita no GitHub (PortaoDeHost.REPO_DA_CASA). Um repo fora
+# daqui produz um manifesto assinado que o celular recusa antes de baixar: melhor parar
+# aqui, onde ainda da para corrigir, do que publicar um canal mudo.
+REPO_DA_CASA = "chmulato/caracore-"
 GRADLE_NOME = re.compile(r"""^\s*versionName\s+['"]([^'"]+)['"]""", re.MULTILINE)
 GRADLE_CODIGO = re.compile(r"^\s*versionCode\s+(\d+)", re.MULTILINE)
 
@@ -256,6 +260,8 @@ def asset_android(config: dict, tag: str) -> dict:
     verificavel sao recusa, nao chute.
     """
     repo = str(config.get("android_repo") or config["repo"])
+    if not repo.lower().startswith(REPO_DA_CASA):
+        raise Falha(f"o repo do celular {repo} esta fora do caminho que o app aceita")
     prefixo = str(config.get("android_tag_prefix") or "android-v")
     if not tag.startswith(prefixo):
         raise Falha(f"etiqueta do celular {tag} fora do padrao {prefixo}<versao>")
