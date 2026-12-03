@@ -1,6 +1,11 @@
 # Publica no GitHub Pages o manifesto JA ASSINADO da release indicada.
 # A chave privada nao entra aqui: a esteira so aceita um latest.json cuja
 # assinatura confere com a chave publica versionada em assets/.
+#
+# Acoes abaixo usam o major mais baixo que ja roda em Node.js 24 e ainda recebe
+# correcao. O Node 20 saiu dos executores do GitHub em 23/09/2026. No caso do
+# upload-pages-artifact, o v3 e o v4 chamam por dentro o actions/upload-artifact
+# node20; so o v5 pinning o v7 node24 faz esta esteira sair do runtime aposentado.
 name: Canal de atualizacao
 
 on:
@@ -30,7 +35,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: Baixar o repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Conferir a release
         shell: bash
@@ -84,15 +89,15 @@ jobs:
           ls -la site
 
       - name: Preparar o Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
         with:
           enablement: true
 
       - name: Empacotar o site
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
       - name: Publicar
         id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

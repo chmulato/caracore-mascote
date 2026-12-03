@@ -2,6 +2,9 @@
 # Confere de tempos em tempos que o canal oficial e o espelho no gateway
 # respondem, entregam os mesmos bytes assinados e apontam para a release mais
 # nova publicada. Se algo sair disso, a execucao falha e o GitHub avisa.
+#
+# Acoes abaixo usam o major mais baixo que ja roda em Node.js 24 e ainda recebe
+# correcao. O Node 20 saiu dos executores do GitHub em 23/09/2026.
 name: Canal - vigilancia
 
 on:
@@ -23,10 +26,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Baixar o codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Preparar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.13'
 
