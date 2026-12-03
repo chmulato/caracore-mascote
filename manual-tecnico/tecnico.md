@@ -24,6 +24,8 @@ O código, os builds, as versões e a documentação exclusiva do aplicativo And
 
 Separação concluída em 02/12/2026: este guia descreve o lado Python do Gaspar e seu contrato de conversa; os detalhes de implementação e versões do app estão na documentação do Gasparzinho.
 
+Registro da casa: o conteúdo que este guia comprimiu em resumos no corte de 03/12/2026 foi realocado, verbatim e com a origem de cada trecho, para [registro-da-casa.md](registro-da-casa.md). Nada foi apagado; o resumo acima é o que vale como guia, e o texto anterior continua consultável ali.
+
 ## Arquitetura
 
 | Módulo | Responsabilidade |
