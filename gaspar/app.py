@@ -178,6 +178,35 @@ def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
     }
 
 
+def _dimensao_de_tela(
+    window: tk.Misc, largura: int, altura: int, piso: tuple[int, int] | None = None
+) -> tuple[int, int]:
+    """Cabota a janela na tela que existe e devolve o tamanho escolhido.
+
+    O tamanho pedido e o teto, nunca o piso: em tela pequena a janela fica mais baixa
+    e o ``_corpo_rolavel`` do chamador e o que mantem os botoes alcancaveis. O piso
+    nunca passa do tamanho que a janela recebeu, porque um ``minsize`` maior que a area
+    util faz o gerenciador de janelas devolver uma janela cortada.
+    """
+    try:
+        tela_l = int(window.winfo_screenwidth())
+        tela_a = int(window.winfo_screenheight())
+    except tk.TclError:
+        tela_l = tela_a = 0
+    if tela_l < 240 or tela_a < 240:
+        escolhida, escolhida_a = largura, altura
+    else:
+        livre_l, livre_a = max(200, tela_l - 40), max(200, tela_a - 60)
+        escolhida, escolhida_a = min(largura, livre_l), min(altura, livre_a)
+    if piso is None:
+        piso_l, piso_a = max(320, largura - 120), max(240, altura - 160)
+    else:
+        piso_l, piso_a = piso
+    window.geometry(f"{escolhida}x{escolhida_a}")
+    window.minsize(min(escolhida, piso_l), min(escolhida_a, piso_a))
+    return escolhida, escolhida_a
+
+
 class GasparApp:
     def __init__(self, root: tk.Tk, start_minimized: bool = False):
         self.root = root
@@ -509,6 +538,37 @@ class GasparApp:
         scrollbar.configure(command=text.yview)
         return text
 
+    def _corpo_rolavel(self, window: tk.Toplevel, padding: int = 12) -> tuple[ttk.Frame, ttk.Frame]:
+        """Moldura que rola quando o conteudo nao cabe na janela (tela pequena).
+
+        Devolve o quadro onde a tela monta o seu conteudo e a casca que engole tudo
+        quando a janela e remontada. O "break" na roda do mouse e o que impede a
+        janela de cima de rolar o painel de baixo, que tambem usa bind_all.
+        """
+        casca = ttk.Frame(window)
+        casca.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Canvas(casca, highlightthickness=0, bd=0)
+        barra = ttk.Scrollbar(casca, orient=tk.VERTICAL, command=canvas.yview)
+        canvas.configure(yscrollcommand=barra.set)
+        barra.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        corpo = ttk.Frame(canvas, padding=padding)
+        item = canvas.create_window((0, 0), window=corpo, anchor=tk.NW)
+        corpo.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(item, width=e.width))
+
+        def rolar(event) -> str:
+            if event.widget.winfo_class() in ("Text", "TCombobox", "TSpinbox", "TScale", "Scale"):
+                return ""
+            passo = -3 if getattr(event, "delta", 0) > 0 or getattr(event, "num", 0) == 4 else 3
+            canvas.yview_scroll(passo, "units")
+            return "break"
+
+        window.bind("<MouseWheel>", rolar, add="+")
+        window.bind("<Button-4>", rolar, add="+")
+        window.bind("<Button-5>", rolar, add="+")
+        return corpo, casca
+
     # --- Ponte local de SMS -------------------------------------------------
 
     def open_sms_panel(self) -> None:
@@ -521,8 +581,7 @@ class GasparApp:
             return
         window = tk.Toplevel(self.root)
         window.title("Gaspar - Celular / SMS")
-        window.geometry("580x740")
-        window.minsize(540, 620)
+        _dimensao_de_tela(window, 580, 740, piso=(540, 620))
         window.transient(self.root)
         window.protocol("WM_DELETE_WINDOW", self._close_sms_window)
         self._sms_window = window
@@ -539,8 +598,7 @@ class GasparApp:
                 pass
 
     def _build_sms_window(self, window: tk.Toplevel) -> None:
-        outer = ttk.Frame(window, padding=12)
-        outer.pack(fill=tk.BOTH, expand=True)
+        outer, _casca = self._corpo_rolavel(window)
         outer.columnconfigure(0, weight=1)
         outer.rowconfigure(5, weight=1)
 
@@ -1312,7 +1370,7 @@ class GasparApp:
             return
         window = tk.Toplevel(self.root)
         window.title("Gaspar - canais de envio da barra 2.0")
-        window.geometry("560x660")
+        _dimensao_de_tela(window, 560, 660)
         window.transient(self.root)
         window.protocol("WM_DELETE_WINDOW", self._close_meios_window)
         self._meios_window = window
@@ -1331,8 +1389,7 @@ class GasparApp:
         config = self.messaging_config
         if config is None:
             return
-        outer = ttk.Frame(window, padding=12)
-        outer.pack(fill=tk.BOTH, expand=True)
+        outer, _casca = self._corpo_rolavel(window)
         outer.columnconfigure(0, weight=1)
         self._meio_campos = {}
         linha = 0
@@ -1532,7 +1589,7 @@ class GasparApp:
             return
         window = tk.Toplevel(self.root)
         window.title("Gaspar - acesso de programa")
-        window.geometry("580x620")
+        _dimensao_de_tela(window, 580, 620)
         window.transient(self.root)
         window.protocol("WM_DELETE_WINDOW", self._fechar_janela_de_acesso)
         self._acesso_window = window
@@ -1559,10 +1616,9 @@ class GasparApp:
         self._montar_quadro_de_acesso(window)
 
     def _montar_quadro_de_acesso(self, window: tk.Toplevel) -> None:
-        corpo = ttk.Frame(window, padding=12)
-        corpo.pack(fill=tk.BOTH, expand=True)
+        corpo, casca = self._corpo_rolavel(window)
         corpo.columnconfigure(0, weight=1)
-        antigo, self._acesso_corpo = self._acesso_corpo, corpo
+        antigo, self._acesso_corpo = self._acesso_corpo, casca
         if antigo is not None:
             try:
                 antigo.destroy()
@@ -2611,8 +2667,7 @@ class GasparApp:
             return
         window = tk.Toplevel(self.root)
         window.title("Gaspar - Registros")
-        window.geometry("640x420")
-        window.minsize(520, 320)
+        _dimensao_de_tela(window, 640, 420, piso=(520, 320))
         window.transient(self.root)
         window.protocol("WM_DELETE_WINDOW", self._close_logs_window)
         self._logs_window = window

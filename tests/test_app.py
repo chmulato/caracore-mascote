@@ -15,12 +15,14 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from tkinter import ttk
 from unittest import mock
 
 from gaspar import app as app_module
 from gaspar import updates
 from gaspar.messaging.config import MessagingConfig
 from gaspar.messaging.credentials import CredentialVault
+from gaspar.messaging.model import ORIGENS_CONHECIDAS
 from gaspar.messaging.service import DB_FILENAME as MESSAGING_DB_FILENAME
 from gaspar.messaging.store import MessageStore
 from gaspar.messaging.transport import Health
@@ -1791,6 +1793,54 @@ class AcessoDeProgramaTests(PainelBase):
             self.app._copiar_acesso("PDV", "token")
         self.assertIn("Digite a chave no programa", self.app._acesso_estado.get())
 
+    # ------------------------------------------------- paridade entre os programas da casa
+
+    def test_o_ciclo_de_acesso_fecha_para_todo_programa_conhecido(self):
+        """Criar, girar e revogar vale igual para cada programa, nao so para o PDV.
+
+        A janela foi escrita quando so o PDV existia e os casos acima batem no nome dele.
+        Aqui o mesmo corpo roda para os quatro codigos que o contrato conhece: a linha
+        aparece, o rotulo e o do proprio programa, a chave sai do cofre pelo token, girar
+        derruba o par anterior e revogar tira do ar sem deixar nada na memoria da janela.
+        """
+        self.abrir_acesso()
+        self.assertEqual(set(ORIGENS_CONHECIDAS), set(self.app._acesso_linhas))
+        botoes = [self.app._acesso_linhas[o]["criar"] for o in ORIGENS_CONHECIDAS]
+        self.assertEqual(len(ORIGENS_CONHECIDAS), len({id(b) for b in botoes}), "cada programa tem o seu quadro")
+        for origem in ORIGENS_CONHECIDAS:
+            with self.subTest(origem=origem):
+                rotulo = app_module._rotulo_origem(origem)
+                linhas = self.app._acesso_linhas
+                self.habilitar(origem)
+                self.criar(origem)
+                par = self.app._acesso_pares[origem]
+                self.assertEqual(origem, self.cofre().resolve(par["token"]))
+                self.assertEqual(par["secret"], self.cofre().secret_for(origem))
+                self.assertIn(f"{rotulo}: acesso criado em", self.app._acesso_estado.get())
+                self.assertEqual(0, int(linhas[origem]["revogar"].instate(["disabled"])))
+                for chave in ("token", "secret"):
+                    self.assertEqual(par[chave], linhas[origem][chave]["texto"].get(), f"{chave} na tela")
+                self.habilitar(origem)
+                with mock.patch.object(app_module.messagebox, "askyesno", return_value=True):
+                    self.criar(origem)
+                novo = self.app._acesso_pares[origem]
+                self.assertNotEqual(par["token"], novo["token"], "girar emite outro par")
+                self.assertIsNone(self.cofre().resolve(par["token"]), "o par anterior parou de servir")
+                self.assertEqual(origem, self.cofre().resolve(novo["token"]))
+                self.assertTrue(self.cofre().describe()[origem]["girada_em"])
+                with mock.patch.object(app_module.messagebox, "askyesno", return_value=True):
+                    self.app._revogar_acesso(origem)
+                self.assertIsNone(self.cofre().resolve(novo["token"]), "revogado sai do ar")
+                self.assertFalse(self.cofre().exists(origem))
+                self.assertNotIn(origem, self.app._acesso_pares, "a janela esqueceu as chaves")
+                self.assertIn(f"{rotulo}: ainda nao tem acesso criado", self.app._acesso_estado.get())
+                self.assertEqual(1, int(self.app._acesso_linhas[origem]["revogar"].instate(["disabled"])))
+        self.assertEqual(
+            {},
+            {o: v for o, v in self.cofre().describe().items() if v["emitida_em"]},
+            "nenhum programa ficou com acesso de pe",
+        )
+
     # ------------------------------------------------------- a lista nao e mais constante
 
     def test_codigo_novo_no_arquivo_ganha_linha_na_janela_sem_versao_nova(self):
@@ -2261,6 +2311,61 @@ class AtualizacaoTests(PainelBase):
         self.assertIs(self.app._update_vigia, vigia)
 
 
+class DimensaoDeTelaTests(unittest.TestCase):
+    """A cabotagem de janela em tela pequena nao depende de haver display (degrau 1).
+
+    O que aqui se amarra: a janela nunca fica maior do que o chamador pediu, nunca fica
+    maior do que a tela que existe, o ``minsize`` nunca passa do tamanho que a janela
+    recebeu, a ``geometry`` gravada e a mesma que a funcao devolve, e em tela grande o
+    tamanho pedido continua valendo igual -- ou seja, quem tem monitor normal nao ve
+    nada mudar.
+    """
+
+    TELAS = (
+        (1920, 1080),
+        (1366, 768),
+        (1024, 600),
+        (800, 480),
+        (400, 300),
+        (320, 240),
+        (300, 200),
+        (0, 0),
+    )
+    PEDIDOS = ((580, 740, (540, 620)), (560, 660, None), (580, 620, None), (640, 420, (520, 320)))
+
+    def test_a_janela_cabe_na_tela_e_o_piso_nunca_passa_dela(self):
+        for largura, altura, piso in self.PEDIDOS:
+            for tela_l, tela_a in self.TELAS:
+                with self.subTest(pedido=f"{largura}x{altura}", tela=f"{tela_l}x{tela_a}"):
+                    janela = mock.Mock()
+                    janela.winfo_screenwidth.return_value = tela_l
+                    janela.winfo_screenheight.return_value = tela_a
+                    escolhida, escolhida_a = app_module._dimensao_de_tela(janela, largura, altura, piso)
+                    self.assertLessEqual(escolhida, largura, "a funcao nao estica o pedido")
+                    self.assertLessEqual(escolhida_a, altura, "a funcao nao estica o pedido")
+                    self.assertGreater(escolhida, 0)
+                    self.assertGreater(escolhida_a, 0)
+                    if tela_l >= 240 and tela_a >= 240:
+                        self.assertLessEqual(escolhida, tela_l, "a janela cabe na largura da tela")
+                        self.assertLessEqual(escolhida_a, tela_a, "a janela cabe na altura da tela")
+                    else:
+                        self.assertEqual((largura, altura), (escolhida, escolhida_a), "tela sem medida: como era")
+                    if tela_l - 40 >= largura and tela_a - 60 >= altura:
+                        self.assertEqual((largura, altura), (escolhida, escolhida_a), "tela grande nao e cortada")
+                    janela.geometry.assert_called_once_with(f"{escolhida}x{escolhida_a}")
+                    self.assertEqual(2, len(janela.minsize.call_args[0]), "o piso e largura e altura")
+                    piso_l, piso_a = janela.minsize.call_args[0]
+                    self.assertLessEqual(piso_l, escolhida, "minsize maior que a janela corta a janela")
+                    self.assertLessEqual(piso_a, escolhida_a, "minsize maior que a janela corta a janela")
+
+    def test_a_tela_que_recusa_a_medida_nao_derruba_a_janela(self):
+        janela = mock.Mock()
+        janela.winfo_screenwidth.side_effect = tk.TclError("sem X")
+        escolhida, escolhida_a = app_module._dimensao_de_tela(janela, 580, 620)
+        self.assertEqual((580, 620), (escolhida, escolhida_a), "sem medida vale o tamanho de sempre")
+        janela.geometry.assert_called_once_with("580x620")
+
+
 class JanelasTests(PainelBase):
     def test_logs_abrem_com_a_reserva_e_recebem_novas_linhas(self):
         self.app.log_event("linha antiga")
@@ -2285,6 +2390,92 @@ class JanelasTests(PainelBase):
             self.app._remember(reserva, f"l{indice}")
         self.assertEqual(len(reserva), 401)
         self.assertEqual(reserva[0], "l100")
+
+    def abrir_acesso(self):
+        if not app_module.MESSAGING_AVAILABLE:
+            self.skipTest("a barra de mensagens nao esta disponivel neste computador")
+        # cada caso comeca com a tela limpa: o Tk do caso anterior ainda pode ter a janela
+        for fechar in (self.app._fechar_janela_de_acesso, self.app._close_sms_window):
+            fechar()
+        if self.app.messaging_config is None:
+            self.app._init_messaging()
+        self.app._abrir_janela_de_acesso()
+        self.pump()
+        self.assertIsNotNone(self.app._acesso_window, "a janela de acesso abriu")
+        return self.app._acesso_window
+
+    def test_as_janelas_altas_tem_um_corpo_que_rola(self):
+        """A janela alta vem com moldura rolavel, nao com o conteudo colado nela (degrau 2).
+
+        Sem a moldura, numa tela de notebook velha o botao de baixo fica abaixo da borda
+        e o lojista nao alcanca a ultima linha. Aqui o que se confere e a estrutura: a
+        janela tem um quadro de casca, dentro dele um canvas e uma barra, e o conteudo
+        mora dentro do canvas -- entao o que passa da altura se alcancando rolando.
+        """
+        janela = self.abrir_acesso()
+        self._conferer_corpo_rolavel(janela)
+        self.app._fechar_janela_de_acesso()
+        self.app.open_sms_panel()
+        self.pump()
+        self._conferer_corpo_rolavel(self.app._sms_window)
+        self.app._close_sms_window()
+
+    def test_remontar_a_janela_de_acesso_nao_empilha_barras_de_rolagem(self):
+        """Acrescentar um programa remonta a janela: a moldura velha tem de sair junto."""
+        janela = self.abrir_acesso()
+        antes = self._conferer_corpo_rolavel(janela)
+        self.app._acesso_codigo_var.set("LAUDA")
+        self.app._acrescentar_programa_de_acesso()
+        self.pump()
+        depois = self._conferer_corpo_rolavel(janela)
+        self.assertIsNot(antes, depois, "remontar refaz o corpo da janela")
+        self.assertEqual(1, len(janela.winfo_children()), "a moldura velha nao ficou atras")
+        self.assertIn("LAUDA", self.app._acesso_linhas)
+
+    def _conferer_corpo_rolavel(self, window):
+        cascas = [filho for filho in window.winfo_children() if isinstance(filho, ttk.Frame)]
+        self.assertEqual(1, len(cascas), "uma casca por janela")
+        canvas = [filho for filho in cascas[0].winfo_children() if isinstance(filho, tk.Canvas)]
+        barras = [filho for filho in cascas[0].winfo_children() if isinstance(filho, ttk.Scrollbar)]
+        self.assertEqual(1, len(canvas), "a casca tem um canvas")
+        self.assertEqual(1, len(barras), "a casca tem uma barra")
+        self.assertNotEqual("", canvas[0].cget("yscrollcommand"), "a barra segue o canvas")
+        self.assertNotEqual("", str(barras[0].cget("command")), "o canvas obedece a barra")
+        for evento in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.assertNotEqual("", window.bind(evento), f"a roda do mouse rola esta janela: {evento}")
+        itens = canvas[0].find_withtag("all")
+        self.assertEqual(1, len(itens), "o conteudo inteiro mora num so quadro dentro do canvas")
+        canvas[0].update_idletasks()
+        regiao = [int(v) for v in canvas[0].cget("scrollregion").split()]
+        self.assertEqual(4, len(regiao), "o canvas conhece a altura do conteudo")
+        self.assertGreater(regiao[3], 0, "a regiao rolavel tem altura")
+        return canvas[0]
+
+    def test_as_janelas_altas_recebem_piso_de_tela(self):
+        """Quem antes vinha com tamanho fixo agora recebe um piso que cabe na tela.
+
+        O defeito que isto fecha: um ``minsize(540, 620)`` numa tela de 600 px de altura
+        faz o gerenciador de janelas devolver a janela cortada, e o lojista nao ve o
+        rodape. Aqui o piso nunca passa do que a janela pediu nem do que a tela tem.
+        """
+        tela_l = self.root.winfo_screenwidth()
+        tela_a = self.root.winfo_screenheight()
+        janelas = [(self.abrir_acesso(), 580, 620)]
+        self.app.open_sms_panel()
+        self.pump()
+        janelas.append((self.app._sms_window, 580, 740))
+        for janela, largura, altura in janelas:
+            with self.subTest(janela=janela.title()):
+                piso_l, piso_a = janela.minsize()
+                self.assertGreater(piso_l, 0, "a janela tem piso")
+                self.assertGreater(piso_a, 0, "a janela tem piso")
+                self.assertLessEqual(piso_l, largura, "o piso nao passa do tamanho pedido")
+                self.assertLessEqual(piso_a, altura, "o piso nao passa do tamanho pedido")
+                if tela_a >= 240:
+                    self.assertLessEqual(piso_a, tela_a, "o piso cabe na altura da tela")
+                if tela_l >= 240:
+                    self.assertLessEqual(piso_l, tela_l, "o piso cabe na largura da tela")
+        self.app._close_sms_window()
 
 
 class JanelasLogLongoTests(PainelBase):
