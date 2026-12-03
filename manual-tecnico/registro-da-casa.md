@@ -14,6 +14,20 @@ Trechos que descrevem o aplicativo Android (arquivos `android/...` e a etiqueta
 `android-v1.7`) estao marcados no indice abaixo: a frente dona desse codigo hoje e o
 repositorio `caracore-gasparzinho`, e nada aqui foi copiado para la.
 
+**Nota de envelhecimento gravada em 03/12/2026.** Medido com este lote: este arquivo tem 18
+ocorrencias de caminho `android/...` e 14 mencoes de rotulos `android-v...`, e **um** link
+relativo que aponta para dentro daquela pasta - `../android/STATUS_ATUAL.md`, na linha 149,
+bloco `Motor de mensageria 2.0` (origem: `tecnico.md`, tronco `655a42f`, linha 534). O link
+ja estava quebrado no tronco `655a42f`, antes de este registro existir: a arvore `android/`
+saiu deste repositorio na separacao (`0d161af`, PR #26) e nao foi recriada aqui. O arquivo
+que ele procurava esta hoje na raiz do repositorio `caracore-gasparzinho` como
+`STATUS_ATUAL.md` (28.280 bytes, lido em 03/12/2026 pela API de conteudo, HTTP 200). Nao
+reescrevi o destino dentro do trecho: a regra deste arquivo e guardar a linha como ela foi
+medida no dia, entao o link quebrado continua quebrado e esta nota e o que diz onde procurar.
+Os rotulos `android-v1.4` a `android-v1.7` continuam existindo **neste** repositorio (sao
+releases publicadas antes da separacao, e os links delas dao certo); o que nao existe mais
+aqui e o caminho de arvore.
+
 ---
 
 ## Indice do que esta realocado
