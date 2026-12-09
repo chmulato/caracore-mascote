@@ -11,6 +11,12 @@ No cabecalho fica apenas o identificador da fila - um numero sem relacao com o
 cliente. Senha de app (Gmail e o exemplo) e chave da ponte entram seladas pelo
 cofre da fila (``vault.py``): no disco nao ha texto claro.
 
+A chave pode ser uma so (``bridge_key_sealed``) ou uma por origem
+(``bridge_keys_sealed``: PDV de um lado, HUB do outro), que e o espelho do
+``segredos_por_origem`` do Wi-Fi e o que o aplicativo 2.0 espera. Uma origem sem
+chave propria cai na chave unica; com a segregacao montada, um envelope cifrado
+pela chave de outra origem nao abre aqui nem entra na fila errada.
+
 Tres coisas deste modulo sao de proposito e valem a leitura:
 
 * ``health()`` nao abre conexao nenhuma. Ela diz o que a configuracao permite
@@ -39,7 +45,7 @@ import os
 import poplib
 import smtplib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email import message_from_bytes
 from email.message import EmailMessage
 from hashlib import sha256
@@ -139,6 +145,20 @@ def abrir_envelope(chave: bytes, texto: object) -> dict:
     return dados
 
 
+def origem_no_assunto(assunto: object) -> str:
+    """A origem dita no assunto: ``GASPAR PDV abc`` -> ``PDV``. Sem a marca, vazio.
+
+    E o mesmo corte que o aplicativo faz (``EmailEnvelope.origemNoAssunto``), e por
+    isso ele e a chave com que a ponte escolhe o segredo de um recado que chega: o
+    assunto e a unica parte do e-mail que se le antes de abrir o envelope.
+    """
+    texto = _texto(assunto)
+    if not texto.startswith(ASSUNTO_PREFIXO):
+        return ""
+    pedaco = texto[len(ASSUNTO_PREFIXO) :].strip()
+    return pedaco.split(" ", 1)[0] if pedaco else ""
+
+
 # ---------------------------------------------------------------- configuracao
 
 
@@ -174,6 +194,8 @@ class EmailSettings:
     password_sealed: str = ""
     #: chave da ponte em base64, selada por ``Vault.seal``
     bridge_key_sealed: str = ""
+    #: origem -> chave propria da ponte, selada; manda no envelope daquela origem
+    bridge_keys_sealed: dict[str, str] = field(default_factory=dict)
     from_address: str = ""
     #: para quem o pedido e escrito; por padrao, a propria caixa
     queue_address: str = ""
@@ -213,6 +235,7 @@ class EmailSettings:
         self.smtp_security = (self.smtp_security or "ssl").lower()
         if self.smtp_security not in ("ssl", "starttls", "plano"):
             self.smtp_security = "ssl"
+        self.bridge_keys_sealed = self._limpar_origens(self.bridge_keys_sealed)
         self.smtp_port = _porta(self.smtp_port, 465)
         self.imap_port = _porta(self.imap_port, 993)
         self.pop3_port = _porta(self.pop3_port, 995)
@@ -242,11 +265,48 @@ class EmailSettings:
             faltando.append("conta")
         if not self.password_sealed:
             faltando.append("senha selada")
-        if not self.bridge_key_sealed:
+        if not self.tem_chave:
             faltando.append("chave da ponte selada")
         if not self.smtp_host:
             faltando.append("servidor de saida")
         return faltando
+
+    @staticmethod
+    def _limpar_origens(valor: object) -> dict[str, str]:
+        """Fica so origem no formato do contrato com selo escrito. O resto fica de fora."""
+        result: dict[str, str] = {}
+        for chave, item in (valor if isinstance(valor, dict) else {}).items():
+            try:
+                origem = validar_origem(chave)
+            except ValueError:
+                continue
+            selo = _texto(item)
+            if selo:
+                result[origem] = selo
+        return result
+
+    @property
+    def tem_chave(self) -> bool:
+        """Uma chave que seja: a unica ou pelo menos uma por origem."""
+        return bool(self.bridge_key_sealed or self.bridge_keys_sealed)
+
+    def chave_selada_para(self, origem: object) -> str:
+        """O selo daquela origem; sem um proprio, o da chave unica da ponte.
+
+        Mesma regra de ``LanSettings.segredo_para``: segregar uma origem nao
+        desliga as outras, cada uma continua caindo na chave de sempre enquanto nao
+        tiver pareamento proprio.
+        """
+        try:
+            codigo = validar_origem(origem)
+        except ValueError:
+            return self.bridge_key_sealed
+        return self.bridge_keys_sealed.get(codigo) or self.bridge_key_sealed
+
+    def selos_de_chave(self) -> list[str]:
+        """Todo selo de chave do bloco, para quem varre um texto antes de mostra-lo."""
+        selos = [self.bridge_key_sealed, *self.bridge_keys_sealed.values()]
+        return [selo for selo in selos if selo]
 
     def to_dict(self) -> dict:
         """Forma gravavel: os segredos continuam selados."""
@@ -256,6 +316,7 @@ class EmailSettings:
             "user": self.user,
             "password_sealed": self.password_sealed,
             "bridge_key_sealed": self.bridge_key_sealed,
+            "bridge_keys_sealed": dict(sorted(self.bridge_keys_sealed.items())),
             "from_address": self.from_address,
             "queue_address": self.queue_address,
             "message_id_domain": self.message_id_domain,
@@ -418,6 +479,9 @@ class EmailBridgeDriver(SmsTransportDriver):
         #: recados com a nossa marca: quantos eram nossos e quantos nao abriram
         self.recados_da_ponte = 0
         self.corpos_sem_abertura = 0
+        #: recados de uma origem para a qual nao ha chave selada, e os que se anunciam de outra
+        self.origens_sem_pareamento = 0
+        self.envelopes_de_origem_trocada = 0
 
     # ------------------------------------------------------------------ saude
 
@@ -508,9 +572,32 @@ class EmailBridgeDriver(SmsTransportDriver):
     def _senha(self) -> str:
         return self._abrir_segredo(self.settings.password_sealed, "a senha de app")
 
-    def _chave(self) -> bytes:
-        texto = self._abrir_segredo(self.settings.bridge_key_sealed, "a chave da ponte")
+    def _chave(self, origem: object = None) -> bytes:
+        selado = self.settings.chave_selada_para(origem)
+        texto = self._abrir_segredo(selado, self._nome_da_chave(origem, bool(selado)))
         return crypto.key_from_base64(texto)
+
+    def _confere_se_ha_chave(self) -> None:
+        """Antes de tocar na caixa, a ponte exige cofre montado e alguma chave selada.
+
+        A prova nao e de uma origem so: com ``bridge_keys_sealed`` o bloco pode nao ter
+        chave unica nenhuma e ainda assim ter com que abrir cada recado. A origem lida
+        no assunto e que decide qual selo abrir, recado por recado.
+        """
+        if not self.settings.tem_chave:
+            raise EmailBridgeError("falta a chave da ponte selada na configuracao da ponte")
+        if self._vault is None:
+            raise EmailBridgeError("o cofre da fila nao esta montado para abrir a chave da ponte")
+
+    @staticmethod
+    def _nome_da_chave(origem: object, tem_selo: bool) -> str:
+        """Como chamar a chave que falta, sem escrever segredo nenhum no motivo."""
+        if tem_selo:
+            return "a chave da ponte"
+        try:
+            return f"a chave da ponte da origem {validar_origem(origem)}"
+        except ValueError:
+            return "a chave da ponte"
 
     def _abrir_segredo(self, selado: str, nome: str) -> str:
         if not selado:
@@ -519,22 +606,35 @@ class EmailBridgeDriver(SmsTransportDriver):
             raise EmailBridgeError(f"o cofre da fila nao esta montado para abrir {nome}")
         return self._vault.open(selado)
 
+    def _abertos(self) -> list[str]:
+        """Os segredos desta ponte ja abertos, para sumirem de qualquer texto exibido.
+
+        Um selo que nao abre (outra maquina, cofre desmontado) nao tem o que esconder:
+        fica fora da lista em vez de derrubar quem so queria explicar a falha.
+        """
+        abertos: list[str] = []
+        for selado in (self.settings.password_sealed, *self.settings.selos_de_chave()):
+            try:
+                aberto = self._abrir_segredo(selado, "segredo")
+            except (MessagingError, ValueError):
+                continue
+            if aberto:
+                abertos.append(aberto)
+        return abertos
+
     def _razao(self, texto: object) -> str:
         """O motivo que pode ir para a tela, para a saude e para o log: sem segredo.
 
         Um servidor pode devolver no proprio erro o que recebeu na autenticao, e o
         texto do servidor pode carregar metade de um emoji. A senha (crua e em
-        base64) e os segredos selados saem, e o que nao tem como virar UTF-8 vira
-        escape: a frase continua legivel e nunca derruba quem grava depois.
+        base64), as chaves da ponte (seladas e abertas) saem, e o que nao tem como
+        virar UTF-8 vira escape: a frase continua legivel e nunca derruba quem grava
+        depois.
         """
         limpo = str(texto or "")
-        segredos: list[str] = [self.settings.password_sealed, self.settings.bridge_key_sealed]
-        try:
-            senha = self._senha()
-        except MessagingError:
-            senha = ""
-        if senha:
-            segredos += [senha, base64.b64encode(senha.encode("utf-8", "replace")).decode("ascii")]
+        segredos: list[str] = [self.settings.password_sealed, *self.settings.selos_de_chave()]
+        for aberto in self._abertos():
+            segredos += [aberto, base64.b64encode(aberto.encode("utf-8", "replace")).decode("ascii")]
         for segredo in segredos:
             if segredo:
                 limpo = limpo.replace(segredo, "***")
@@ -551,14 +651,15 @@ class EmailBridgeDriver(SmsTransportDriver):
         if not saude.available:
             return unavailable(saude.reason or "ponte de e-mail indisponivel")
         try:
-            envelope = selar_envelope(self._chave(), self._corpo_do_pedido(message))
+            corpo = self._corpo_do_pedido(message)
+            envelope = selar_envelope(self._chave(corpo["origem"]), corpo)
         except UnicodeEncodeError:
             # emoji escrito pela metade nao tem como virar mensagem: recusa, nao maquia
             return rejected("a mensagem tem caracteres que o celular nao aceita")
         except (MessagingError, ValueError) as exc:
             return rejected(self._razao(exc))
         try:
-            mail = self._mensagem(message, envelope)
+            mail = self._mensagem(message, envelope, corpo["origem"])
             cliente = self._conectar()
         except (MessagingError, ValueError) as exc:
             # nada foi entregue ao servidor: a fila pode tentar de novo
@@ -592,9 +693,10 @@ class EmailBridgeDriver(SmsTransportDriver):
             "quando": float(message.created_at or self._clock()),
         }
 
-    def _mensagem(self, message: Message, envelope: str) -> EmailMessage:
+    def _mensagem(self, message: Message, envelope: str, origem: str = "") -> EmailMessage:
+        """O assunto leva a origem canonica: e por ela que o celular escolhe a chave."""
         mail = EmailMessage()
-        mail["Subject"] = f"{ASSUNTO_PREFIXO} {message.origem} {message.id}"
+        mail["Subject"] = f"{ASSUNTO_PREFIXO} {origem or message.origem} {message.id}"
         mail["From"] = self.settings.endereco_remetente
         mail["To"] = self.settings.endereco_fila
         mail["Message-ID"] = f"<{message.id}@{self.settings.message_id_domain}>"
@@ -645,7 +747,7 @@ class EmailBridgeDriver(SmsTransportDriver):
         if not self.ligada or not self.settings.protocolo_de_leitura:
             return []
         try:
-            chave = self._chave()
+            self._confere_se_ha_chave()
             brutos, cursor = self._ler_caixa()
         except MessagingError as exc:
             self.ultimo_erro = self._razao(exc)
@@ -659,7 +761,7 @@ class EmailBridgeDriver(SmsTransportDriver):
             if self.estado.ja_lido(carimbo):
                 continue
             self.estado.marcar_lido(carimbo)
-            corpo = self._abrir_mail(bruto, chave)
+            corpo = self._abrir_mail(bruto)
             reply = self._resposta_de(corpo)
             if reply is not None:
                 replies.append(reply)
@@ -726,15 +828,33 @@ class EmailBridgeDriver(SmsTransportDriver):
                 except Exception:
                     pass
 
-    def _abrir_mail(self, bruto: bytes, chave: bytes) -> dict | None:
-        """Devolve o envelope aberto so quando ele tem a nossa marca e confere com a chave."""
+    def _abrir_mail(self, bruto: bytes) -> dict | None:
+        """Abre o recado com a chave da origem que ele declara no assunto.
+
+        Tres coisas ficam de fora, cada uma contada: recado com a nossa marca mas sem
+        chave para aquela origem (falta parear), envelope que nao abre (alguem escrevendo
+        no nosso formato) e envelope que abriu pela chave de uma origem mas se anuncia de
+        outra - que e exatamente como um pedido do Hub entraria pela fila do PDV.
+        """
         try:
             mail = message_from_bytes(bruto)
         except Exception:
             return None
-        if not _assunto_de(mail).startswith(ASSUNTO_PREFIXO):
+        assunto = _assunto_de(mail)
+        if not assunto.startswith(ASSUNTO_PREFIXO):
             return None
         self.recados_da_ponte += 1
+        try:
+            origem = validar_origem(origem_no_assunto(assunto))
+        except ValueError:
+            origem = ""
+        try:
+            chave = self._chave(origem)
+        except (MessagingError, ValueError) as exc:
+            self.origens_sem_pareamento += 1
+            if not self.ultimo_erro:
+                self.ultimo_erro = self._razao(exc)
+            return None
         try:
             corpo = abrir_envelope(chave, _texto_do_email(mail))
         except Exception:
@@ -743,6 +863,10 @@ class EmailBridgeDriver(SmsTransportDriver):
             return None
         if corpo.get("tipo") == TIPO_PEDIDO:
             # o pedido que nos mesmos escrevemos na caixa nao e resposta de ninguem
+            return None
+        declarada = _texto(corpo.get("origem"))
+        if origem and declarada and declarada.upper() != origem:
+            self.envelopes_de_origem_trocada += 1
             return None
         return corpo
 
@@ -802,8 +926,12 @@ class EmailBridgeDriver(SmsTransportDriver):
                 "fora_do_alcance": self.settings.fora_do_alcance,
                 "conta": self.settings.user,
                 "leitura": self.settings.protocolo_de_leitura,
+                "origens_com_chave": sorted(self.settings.bridge_keys_sealed),
+                "chave_unica": bool(self.settings.bridge_key_sealed),
                 "recados_da_ponte": self.recados_da_ponte,
                 "corpos_que_nao_abriram": self.corpos_sem_abertura,
+                "origens_sem_pareamento": self.origens_sem_pareamento,
+                "envelopes_de_origem_trocada": self.envelopes_de_origem_trocada,
                 "recibos_guardados": len(self.estado.recibos),
                 "caixa_lida_ate": self.estado.uid_imap,
             }

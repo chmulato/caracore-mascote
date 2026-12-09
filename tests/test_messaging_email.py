@@ -42,6 +42,7 @@ from gaspar.messaging.transports.smtp_email import (
     EmailBridgeDriver,
     EmailSettings,
     abrir_envelope,
+    origem_no_assunto,
     selar_envelope,
 )
 from gaspar.messaging.transport import InboundReply
@@ -51,6 +52,9 @@ NUMERO = "11988887777"
 #: a chave da ponte e a de um estranho: as duas com os 32 bytes contados, nao escritos
 CHAVE_BRUTA = bytes(range(32))
 CHAVE_ALHEIA = bytes(range(32, 64))
+#: as chaves de dois pareamentos segregados, no mesmo tamanho das de cima
+CHAVE_PDV = bytes(range(64, 96))
+CHAVE_HUB = bytes(range(96, 128))
 CHAVE = base64.b64encode(CHAVE_BRUTA).decode("ascii")
 SENHA = "senha-de-app-de-mentirinha"
 
@@ -86,12 +90,12 @@ def montar_mail(assunto: str, corpo: str, message_id: str = "") -> bytes:
     return bytes(mail)
 
 
-def recado(tipo: str, *, chave: bytes | None = None, message_id: str = "", **campo) -> bytes:
+def recado(tipo: str, *, chave: bytes | None = None, message_id: str = "", origem: str = "PDV", **campo) -> bytes:
     """Um e-mail como o celular escreve na caixa postal da loja."""
     corpo = {"v": 1, "tipo": tipo, "quando": 2000.0, "dispositivo": "celular-loja"}
     corpo.update(campo)
     envelope = selar_envelope(chave or base64.b64decode(CHAVE), corpo)
-    assunto = f"{ASSUNTO_PREFIXO} PDV {corpo.get('referencia', 'sem-referencia')}"
+    assunto = f"{ASSUNTO_PREFIXO} {origem} {corpo.get('referencia', 'sem-referencia')}"
     return montar_mail(assunto, envelope, message_id)
 
 
@@ -1317,6 +1321,221 @@ class FilaNaoGuardaSegredoTeste(PonteDeEmail):
         self.assertEqual(atual.recipient, NUMERO)
         self.assertEqual(atual.status, "enviado")
         self.assertEqual(corpo_do_mail(servidor.enviados[0])["texto"], atual.text)
+
+
+class ChavePorOrigemTeste(PonteDeEmail):
+    """PDV e HUB pareados com chaves distintas na mesma caixa postal da loja.
+
+    O espelho e o aplicativo 2.0: ``EmailBridge.cifrarDe`` escolhe a chave pela origem
+    lida no assunto e nao deixa um envelope de uma origem entrar na fila da outra
+    (``EmailBridge.tratar``). Aqui e o mesmo do lado do computador, sem internet: as
+    fabricas de sempre devolvem a caixa de mentirinha e o cofre e o real.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.chave_pdv = base64.b64encode(CHAVE_PDV).decode("ascii")
+        self.chave_hub = base64.b64encode(CHAVE_HUB).decode("ascii")
+        self.selos = {"PDV": self.vault.seal(self.chave_pdv), "HUB": self.vault.seal(self.chave_hub)}
+        #: segregado de verdade: nenhuma chave unica atras das duas
+        self.segradas = self.ajustes(bridge_key_sealed="", bridge_keys_sealed=dict(self.selos))
+
+    def leitor(self, *brutos) -> EmailBridgeDriver:
+        return self.motorista(self.segradas, imap_factory=lambda *a: ServidorIMAP(list(brutos)))
+
+    # ------------------------------------------------------------------ escrever
+
+    def test_cada_origem_sai_cifrada_pela_sua_propria_chave(self):
+        servidor = ServidorSMTP()
+        motorista = self.motorista(self.segradas, smtp_factory=lambda *a: servidor)
+        self.assertEqual(motorista.submit(pedido(origem="PDV", id="m-pdv")).outcome, "aceito")
+        self.assertEqual(motorista.submit(pedido(origem="HUB", id="m-hub")).outcome, "aceito")
+        corpo_pdv = abrir_envelope(CHAVE_PDV, servidor.enviados[0].get_content())
+        corpo_hub = abrir_envelope(CHAVE_HUB, servidor.enviados[1].get_content())
+        self.assertEqual((corpo_pdv["origem"], corpo_hub["origem"]), ("PDV", "HUB"))
+        self.assertEqual(corpo_pdv["referencia"], "m-pdv")
+        self.assertEqual(corpo_hub["referencia"], "m-hub")
+
+    def test_a_chave_de_uma_origem_nao_abre_o_envelope_da_outra(self):
+        """Independencia entre filas: AES-GCM recusa, e quem so tem uma chave nao le a outra."""
+        servidor = ServidorSMTP()
+        motorista = self.motorista(self.segradas, smtp_factory=lambda *a: servidor)
+        motorista.submit(pedido(origem="PDV", id="m-pdv"))
+        selado = servidor.enviados[0].get_content()
+        with self.assertRaises(Exception):
+            abrir_envelope(CHAVE_HUB, selado)
+        with self.assertRaises(Exception):
+            abrir_envelope(CHAVE_BRUTA, selado)
+
+    def test_assunto_e_envelope_dizem_a_mesma_origem_canonica(self):
+        """O app escolhe a chave pelo assunto: escrito minusculo, os dois tem de concordar."""
+        servidor = ServidorSMTP()
+        motorista = self.motorista(self.segradas, smtp_factory=lambda *a: servidor)
+        self.assertEqual(motorista.submit(pedido(origem="hub", id="m-hub")).outcome, "aceito")
+        mail = servidor.enviados[0]
+        corpo = abrir_envelope(CHAVE_HUB, mail.get_content())
+        self.assertEqual(corpo["origem"], "HUB")
+        self.assertEqual(origem_no_assunto(str(mail["Subject"])), corpo["origem"], "sem isto o celular descarta")
+
+    def test_sem_segregacao_a_chave_unica_continua_servindo_as_duas_origens(self):
+        """Prova de que o fallback nao e so teoria: o bloco de hoje nao muda de comportamento."""
+        servidor = ServidorSMTP()
+        motorista = self.motorista(smtp_factory=lambda *a: servidor)
+        motorista.submit(pedido(origem="PDV", id="m-a"))
+        motorista.submit(pedido(origem="HUB", id="m-b"))
+        self.assertEqual(
+            [abrir_envelope(CHAVE_BRUTA, mail.get_content())["origem"] for mail in servidor.enviados],
+            ["PDV", "HUB"],
+        )
+
+    def test_segorar_s6_o_hub_deixa_o_pdv_na_chave_unica(self):
+        """Regra espelhada do Wi-Fi: segregar uma origem nao desliga as outras."""
+        settings = self.ajustes(bridge_keys_sealed={"HUB": self.selos["HUB"]})
+        servidor = ServidorSMTP()
+        motorista = self.motorista(settings, smtp_factory=lambda *a: servidor)
+        motorista.submit(pedido(origem="HUB", id="m-h"))
+        motorista.submit(pedido(origem="PDV", id="m-p"))
+        self.assertEqual(abrir_envelope(CHAVE_HUB, servidor.enviados[0].get_content())["origem"], "HUB")
+        self.assertEqual(abrir_envelope(CHAVE_BRUTA, servidor.enviados[1].get_content())["origem"], "PDV")
+
+    # ------------------------------------------------------------------- ler
+
+    def test_o_recado_de_cada_origem_abre_pela_chave_dele(self):
+        do_hub = recado(
+            TIPO_RESPOSTA, chave=CHAVE_HUB, origem="HUB", de=NUMERO, texto="quero sim", referencia="m-hub"
+        )
+        do_pdv = recado(
+            TIPO_RESPOSTA, chave=CHAVE_PDV, origem="PDV", de=NUMERO, texto="retona amanha", referencia="m-pdv"
+        )
+        replies = self.leitor(do_hub, do_pdv).poll_inbound()
+        self.assertEqual(sorted(reply.text for reply in replies), ["quero sim", "retona amanha"])
+        self.assertEqual(sorted(reply.reference for reply in replies), ["m-hub", "m-pdv"])
+
+    def test_recado_do_hub_cifrado_com_a_chave_errada_nao_entra_na_fila_do_pdv(self):
+        """Assunto diz PDV, corpo esta selado com a chave do Hub: nada entra, e fica contado."""
+        bruto = recado(TIPO_RESPOSTA, chave=CHAVE_HUB, origem="PDV", de=NUMERO, texto="nao e meu", referencia="m-x")
+        motorista = self.leitor(bruto)
+        self.assertEqual(motorista.poll_inbound(), [])
+        self.assertEqual(motorista.corpos_sem_abertura, 1)
+        self.assertEqual(motorista.origens_sem_pareamento, 0, "a origem tinha chave, o corpo e que nao era dela")
+
+    def test_envelope_que_se_anuncia_de_outra_origem_fica_na_caixa(self):
+        """Abriu pela chave do PDV mas se anuncia HUB dentro: e a troca de fila que o app recusa."""
+        corpo = {
+            "v": 1,
+            "tipo": TIPO_RESPOSTA,
+            "quando": 2000.0,
+            "dispositivo": "celular-loja",
+            "de": NUMERO,
+            "texto": "trocado",
+            "referencia": "m-1",
+            "origem": "HUB",
+        }
+        bruto = montar_mail(f"{ASSUNTO_PREFIXO} PDV m-1", selar_envelope(CHAVE_PDV, corpo))
+        motorista = self.leitor(bruto)
+        self.assertEqual(motorista.poll_inbound(), [])
+        self.assertEqual(motorista.envelopes_de_origem_trocada, 1)
+        self.assertEqual(motorista.recados_da_ponte, 1)
+
+    def test_origem_sem_chave_propria_fica_contada_e_fora_da_lista_do_painel(self):
+        """A caixa tem um recado INK e o bloco so segrega PDV e HUB, sem chave atras.
+
+        A conversa com a caixa nao falhou, entao ``ultimo_erro`` continua vazio (e a
+        casa): o que o operador ve e o contador e a lista de quem tem chave.
+        """
+        bruto = recado(
+            TIPO_RESPOSTA, chave=CHAVE_HUB, origem="INK", de=NUMERO, texto="de outro", referencia="m-ink"
+        )
+        motorista = self.leitor(bruto)
+        self.assertEqual(motorista.poll_inbound(), [])
+        self.assertEqual(motorista.recados_da_ponte, 1)
+        self.assertEqual(motorista.origens_sem_pareamento, 1)
+        self.assertEqual(motorista.corpos_sem_abertura, 0, "nem foi preciso tentar abrir")
+        painel = motorista.describe()
+        self.assertEqual(painel["origens_com_chave"], ["HUB", "PDV"], "INK nao esta entre os pareados")
+        self.assertEqual(painel["origens_sem_pareamento"], 1)
+        self.assertEqual(motorista.ultimo_erro, "")
+        sem_vazamento = json.dumps(painel)
+        for segredo in (self.chave_hub, self.selos["HUB"], SENHA):
+            self.assertNotIn(segredo, sem_vazamento)
+
+    def test_um_recado_sem_chave_nao_interrompe_os_outros(self):
+        bom = recado(TIPO_RESPOSTA, chave=CHAVE_PDV, origem="PDV", de=NUMERO, texto="quero sim", referencia="m-1")
+        solto = recado(TIPO_RESPOSTA, chave=CHAVE_HUB, origem="INK", de=NUMERO, texto="perdido", referencia="m-2")
+        motorista = self.leitor(solto, bom)
+        self.assertEqual([reply.text for reply in motorista.poll_inbound()], ["quero sim"])
+        self.assertEqual(motorista.origens_sem_pareamento, 1)
+
+    def test_assunto_antigo_sem_origem_cai_na_chave_unica(self):
+        """Um recado escrito no formato de antes continua abrindo enquanto houver chave unica."""
+        bruto = montar_mail(
+            f"{ASSUNTO_PREFIXO} m-1",
+            selar_envelope(
+                CHAVE_BRUTA,
+                {"v": 1, "tipo": TIPO_RESPOSTA, "quando": 2000.0, "de": NUMERO, "texto": "antigo", "referencia": "m-1"},
+            ),
+        )
+        motorista = self.motorista(imap_factory=lambda *a: ServidorIMAP([bruto]))
+        self.assertEqual([reply.text for reply in motorista.poll_inbound()], ["antigo"])
+
+    def test_a_leitura_sem_cofre_montado_nao_toca_na_caixa(self):
+        """Mesmo com chaves por origem, sem cofre a ponte avisa o cofre antes de bater na porta."""
+        chamada: list[str] = []
+        motorista = EmailBridgeDriver(
+            self.segradas,
+            vault=None,
+            imap_factory=lambda *a: chamada.append("imap") or ServidorIMAP([]),
+        )
+        self.assertEqual(motorista.poll_inbound(), [])
+        self.assertEqual(chamada, [], "sem cofre nao ha por que abrir a caixa")
+        self.assertIn("cofre", motorista.ultimo_erro)
+
+    # ------------------------------------------------------------- ajuste e painel
+
+    def test_o_mapa_por_origem_grava_e_rele_sem_claro(self):
+        gravado = self.segradas.to_dict()
+        bruto = json.dumps(gravado)
+        for claro in (self.chave_pdv, self.chave_hub, CHAVE):
+            self.assertNotIn(claro, bruto, "no arquivo so entra selo")
+        self.assertEqual(gravado["bridge_keys_sealed"], {"HUB": self.selos["HUB"], "PDV": self.selos["PDV"]})
+        self.assertEqual(EmailSettings.from_dict(gravado).to_dict(), gravado)
+        self.assertEqual(EmailSettings.from_dict(gravado).chave_selada_para("HUB"), self.selos["HUB"])
+
+    def test_origem_fora_do_contrato_e_selo_vazio_ficam_de_fora(self):
+        settings = self.ajustes(
+            bridge_keys_sealed={
+                "": self.selos["PDV"],
+                "nao existe": self.selos["PDV"],
+                "1pdv": self.selos["PDV"],
+                "INK": "   ",
+                "HUB": self.selos["HUB"],
+            }
+        )
+        self.assertEqual(sorted(settings.bridge_keys_sealed), ["HUB"])
+
+    def test_o_mapa_satisaz_a_exigencia_de_chave_da_ponte(self):
+        self.assertNotIn("chave da ponte selada", self.segradas.faltando())
+        vazio = self.ajustes(bridge_key_sealed="", bridge_keys_sealed={})
+        self.assertIn("chave da ponte selada", vazio.faltando())
+        self.assertIs(self.motorista(vazio).ligada, False)
+
+    def test_a_descricao_diz_quem_tem_chave_sem_escrever_chave_alguma(self):
+        painel = json.dumps(self.motorista(self.segradas).describe())
+        self.assertEqual(self.motorista(self.segradas).describe()["origens_com_chave"], ["HUB", "PDV"])
+        self.assertIs(self.motorista(self.segradas).describe()["chave_unica"], False)
+        for segredo in (self.chave_pdv, self.chave_hub, self.selos["PDV"], self.selos["HUB"], SENHA):
+            self.assertNotIn(segredo, painel)
+
+    def test_a_chave_aberta_nao_aparece_no_motivo_que_o_servidor_ecoa(self):
+        """Servidor que devolve a chave no proprio erro: a tela e o log ficam com ***."""
+        ecoa = ServidorSMTP(erro_login=RuntimeError("auth recusada: " + self.chave_pdv + " " + SENHA))
+        motorista = self.motorista(self.segradas, smtp_factory=lambda *a: ecoa)
+        resultado = motorista.submit(pedido(origem="PDV", id="m-pdv"))
+        self.assertEqual(resultado.outcome, "recusado")
+        self.assertIn("***", resultado.reason)
+        for segredo in (self.chave_pdv, self.chave_hub, self.selos["PDV"], self.selos["HUB"], SENHA):
+            self.assertNotIn(segredo, resultado.reason)
+        self.assertNotIn(segredo, json.dumps(motorista.describe()))
 
 
 if __name__ == "__main__":
