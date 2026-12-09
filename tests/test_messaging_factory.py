@@ -39,6 +39,9 @@ NOME_EMAIL = EmailBridgeDriver.name
 
 SEGREDO = "segredo-do-pareamento-que-nao-pode-sair-do-envelope"
 CHAVE_HUB = "segredo-proprio-do-hub-32-bytes"
+#: chaves da ponte de e-mail no formato que o contrato pede: base64 de 32 bytes
+CHAVE_B64_PDV = base64.b64encode(b"P" * 32).decode("ascii")
+CHAVE_B64_HUB = base64.b64encode(b"H" * 32).decode("ascii")
 SENCA = "senha-de-app-da-caixa-da-loja"
 NUMERO = "11988887777"
 CONTEUDO = "Seu pedido 771 ficou pronto."
@@ -123,6 +126,26 @@ class SegredoSeladoTests(BaseComCofre):
         self.assertEqual(SEGREDO, driver.settings.segredo_para("PDV"))
         self.assertEqual(CHAVE_HUB, driver.settings.segredo_para("HUB"))
 
+    def test_as_chaves_da_ponte_por_origem_seladas_abrem_so_na_maquina(self):
+        bloco = {
+            "enabled": True,
+            "fora_do_alcance": True,
+            "user": "loja@example.invalid",
+            "password_sealed": self.selar(SENCA),
+            "smtp_host": "smtp.example.invalid",
+            "bridge_keys_sealed": {"PDV": self.selar(CHAVE_B64_PDV), "HUB": self.selar(CHAVE_B64_HUB)},
+        }
+        driver = construir(NOME_EMAIL, bloco, vault=self.vault, home=self.home)
+        self.assertEqual(bloco["bridge_keys_sealed"]["PDV"], driver.settings.chave_selada_para("PDV"))
+        self.assertEqual(bloco["bridge_keys_sealed"]["HUB"], driver.settings.chave_selada_para("HUB"))
+        self.assertEqual(b"P" * 32, driver._chave("PDV"))
+        self.assertEqual(b"H" * 32, driver._chave("hub"), "a origem do arquivo pode vir minuscula")
+        vitrine = json.dumps(driver.describe(), ensure_ascii=False)
+        for texto in (CHAVE_B64_PDV, CHAVE_B64_HUB, SENCA):
+            self.assertNotIn(texto, vitrine)
+        for selo in bloco["bridge_keys_sealed"].values():
+            self.assertNotIn(selo, vitrine)
+
     def test_o_segredo_aparece_como_presenca_nunca_como_texto(self):
         bloco = {"ligada": True, "segredo_sealed": self.selar(SEGREDO)}
         driver = construir(NOME_ANDROID_LAN, bloco, vault=self.vault, home=self.home)
@@ -137,6 +160,7 @@ class SegredoSeladoTests(BaseComCofre):
             (NOME_ANDROID_LAN, "segredos_por_origem", {"PDV": SEGREDO}),
             (NOME_EMAIL, "password", SENCA),
             (NOME_EMAIL, "bridge_key", "chave-da-ponte-em-claro"),
+            (NOME_EMAIL, "bridge_keys", {"PDV": SEGREDO}),
         ):
             with self.subTest(nome=nome, campo=campo):
                 with self.assertRaises(MotoristaNaoMontavel) as erro:
@@ -271,6 +295,50 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         self.assertIsInstance(registry.driver_named(NOME_EMAIL), EmailBridgeDriver)
         self.assertIsNone(registry.driver_for("PDV"), "montar nao troca a origem escolhida")
 
+    def test_wifi_monta_email_de_reserva_so_com_chaves_por_origem_sem_a_unica(self):
+        bloco = {
+            "enabled": True,
+            "fora_do_alcance": True,
+            "user": "loja@example.invalid",
+            "password_sealed": self.selar(SENCA),
+            "smtp_host": "smtp.example.invalid",
+            "imap_host": "imap.example.invalid",
+            "bridge_keys_sealed": {"PDV": self.selar(CHAVE_B64_PDV), "HUB": self.selar(CHAVE_B64_HUB)},
+        }
+        config = MessagingConfig(
+            enabled=True, transports={"PDV": NOME_ANDROID_LAN}, transport_settings={NOME_EMAIL: bloco}
+        )
+        registry = TransportRegistry()
+
+        self.assertTrue(
+            email_fallback_autorizado(config),
+            "quem segregou PDV e HUB nao declara a chave unica de jeito nenhum",
+        )
+        self.assertIn(NOME_EMAIL, montar_registry(registry, config, vault=self.vault, home=self.home))
+        driver = registry.driver_named(NOME_EMAIL)
+        self.assertEqual(b"P" * 32, driver._chave("PDV"))
+        self.assertEqual(b"H" * 32, driver._chave("HUB"))
+
+    def test_email_de_reserva_recusa_o_bloco_com_mapa_de_chaves_vazio(self):
+        for mapa in ({}, {"INK": "   "}, "nao-e-mapa"):
+            with self.subTest(mapa=str(mapa)):
+                config = MessagingConfig(
+                    enabled=True,
+                    transports={"PDV": NOME_ANDROID_LAN},
+                    transport_settings={
+                        NOME_EMAIL: {
+                            "enabled": True,
+                            "fora_do_alcance": True,
+                            "user": "loja@example.invalid",
+                            "password_sealed": self.selar(SENCA),
+                            "smtp_host": "smtp.example.invalid",
+                            "imap_host": "imap.example.invalid",
+                            "bridge_keys_sealed": mapa,
+                        }
+                    },
+                )
+                self.assertFalse(email_fallback_autorizado(config))
+
     def test_wifi_nao_monta_email_de_reserva_sem_autorizacao_ou_leitura(self):
         config = MessagingConfig(
             enabled=True,
@@ -357,6 +425,10 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
                             "password_sealed": self.vault.seal(SENCA),
                             "imap_host": "imap.exemplo.com.br",
                             "bridge_key_sealed": self.vault.seal("chave-da-ponte"),
+                            "bridge_keys_sealed": {
+                                "PDV": self.vault.seal(CHAVE_B64_PDV),
+                                "HUB": self.vault.seal(CHAVE_B64_HUB),
+                            },
                         },
                     },
                 }
@@ -385,6 +457,12 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         self.assertTrue(caixa.health().available, caixa.health().reason)
         self.assertEqual(str(self.home / ARQUIVO_ESTADO_EMAIL), caixa.settings.state_path)
         self.assertFalse((self.home / ARQUIVO_ESTADO_EMAIL).exists())
+        #: os dois formatos de chave convivem no mesmo bloco, e o mapa por origem vence
+        self.assertEqual(b"H" * 32, caixa._chave("HUB"), "o mapa por origem vence a chave unica")
+        self.assertEqual(
+            "chave-da-ponte", self.vault.open(caixa.settings.chave_selada_para("INK")),
+            "origem sem chave propria cai na chave unica",
+        )
 
         #: o exemplo nao pede segredo em claro, e o arquivo continua so com selos
         gravado = arquivo.read_text(encoding="utf-8")

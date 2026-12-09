@@ -49,7 +49,7 @@ MEIOS_SEM_CODIGO: dict[str, str] = {
 #: campos que so podem aparecer no arquivo com o sufixo ``_sealed``
 CAMPOS_EM_CLARO: dict[str, tuple[str, ...]] = {
     NOME_ANDROID_LAN: ("segredo", "segredos_por_origem"),
-    NOME_EMAIL: ("password", "bridge_key"),
+    NOME_EMAIL: ("password", "bridge_key", "bridge_keys"),
 }
 
 #: motorista -> {campo selado no arquivo -> campo aberto no objeto em memoria}
@@ -144,13 +144,27 @@ def email_fallback_autorizado(config: object) -> bool:
         and _as_bool(ajustes.get("fora_do_alcance"), False)
         and all(
             str(ajustes.get(campo) or "").strip()
-            for campo in ("user", "password_sealed", "bridge_key_sealed", "smtp_host")
+            for campo in ("user", "password_sealed", "smtp_host")
         )
+        and bloco_tem_chave_de_ponte(ajustes)
         and bool(
             str(ajustes.get("imap_host") or "").strip()
             or str(ajustes.get("pop3_host") or "").strip()
         )
     )
+
+
+def bloco_tem_chave_de_ponte(ajustes: dict) -> bool:
+    """A chave unica ou ao menos uma por origem: o mesmo aceite que a ponte faz ao cifrar.
+
+    Quem segregou PDV e HUB nao declara ``bridge_key_sealed`` de jeito nenhum, entao
+    exigir o campo unico aqui desligaria a reserva de e-mail justamente na loja que
+    mais precisa dela.
+    """
+    if str(ajustes.get("bridge_key_sealed") or "").strip():
+        return True
+    selos = ajustes.get("bridge_keys_sealed")
+    return isinstance(selos, dict) and any(str(item or "").strip() for item in selos.values())
 
 
 # --------------------------------------------------------------------- internos
