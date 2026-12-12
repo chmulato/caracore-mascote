@@ -22,7 +22,7 @@ você está usando o computador.
 | Licença | **MIT**, só para o código |
 | Plataformas | **Windows 10/11** e **Linux** |
 | Empresa | **Cara Core Informática** |
-| Titularidade | **Christian Vladimir Uhdre Mulato** e **Cara Core Informática** — marca, mascote, arte e textos com todos os direitos reservados |
+| Titularidade | **Christian Vladimir Uhdre Mulato** e **Cara Core Informática** — marca, mascote, arte e textos com todos os direitos reservados; personagens e artes fora da licença do código, registrados em [NOTICE](NOTICE) |
 
 ## O que você baixa hoje
 
