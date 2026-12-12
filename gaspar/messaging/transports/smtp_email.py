@@ -94,6 +94,11 @@ TIMEOUT_SEGUNDOS = 20
 LIMITE_LIDOS = 400
 LIMITE_RECIBOS = 200
 
+#: o nome da chave na tela, dito por extenso tambem no motivo da saude
+ROTULO_DA_CHAVE_FORA_DO_ALCANCE = (
+    "Autoriza e-mail quando o celular nao responder no Wi-Fi da loja"
+)
+
 #: etapa em que a conversa com o servidor caiu
 ETAPA_CONEXAO = "conexao"
 ETAPA_LOGIN = "login"
@@ -455,6 +460,8 @@ class EmailBridgeDriver(SmsTransportDriver):
     supports_reception = True
     #: o comprovante chega quando o celular avisa que a operadora entregou
     supports_delivery_report = True
+    #: o mesmo nome que o painel escreve na chave, para o motivo da saude citar
+    ROTULO_DA_CHAVE_FORA_DO_ALCANCE = ROTULO_DA_CHAVE_FORA_DO_ALCANCE
 
     def __init__(
         self,
@@ -492,7 +499,8 @@ class EmailBridgeDriver(SmsTransportDriver):
         if not self.settings.fora_do_alcance:
             return Health(
                 False,
-                "ligue a chave 'Liga fora de alcance' no painel: sem ela a mensagem nao sai da rede da loja",
+                f"ligue a chave '{ROTULO_DA_CHAVE_FORA_DO_ALCANCE}' no painel: "
+                "sem ela a mensagem nao sai da rede da loja",
             )
         faltando = self.settings.faltando()
         if faltando:

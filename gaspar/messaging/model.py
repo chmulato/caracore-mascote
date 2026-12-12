@@ -21,6 +21,12 @@ ORIGIN_CSO = "CSO"
 #: um produto so.
 ORIGENS_CONHECIDAS: tuple[str, ...] = (ORIGIN_PDV, ORIGIN_HUB, ORIGIN_INK, ORIGIN_CSO)
 
+#: as frentes que ja estao no contrato, mas ainda nao operam nesta versao.
+#: Elas continuam aceitas pela porta e pelos modelos - o que fica bloqueado e
+#: escolher meio, ligar motorista e enfileirar pedido. Ativar e so tirar o nome
+#: desta lista, sem tocar no formato do contrato.
+ORIGENS_SOMENTE_LEITURA: tuple[str, ...] = (ORIGIN_INK, ORIGIN_CSO)
+
 MIN_ORIGEM = 2
 MAX_ORIGEM = 12
 _ORIGEM_PADRAO = re.compile(r"[A-Z][A-Z0-9_]{1,11}")
@@ -73,6 +79,14 @@ def validar_origem(origem: object) -> str:
             "(comece com letra maiuscula; letras, digitos ou _)"
         )
     return text
+
+
+def origem_somente_leitura(origem: object) -> bool:
+    """True para as frentes que existem no contrato mas nao operam nesta versao."""
+    try:
+        return validar_origem(origem) in ORIGENS_SOMENTE_LEITURA
+    except ValueError:
+        return False
 
 
 def normalizar_destino(valor: object) -> str:

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from gaspar.paths import data_dir
 
-from .model import validar_origem
+from .model import origem_somente_leitura, validar_origem
 
 CONFIG_FILENAME = "messaging.json"
 DEFAULT_HOST = "127.0.0.1"
@@ -88,7 +88,9 @@ class MessagingConfig:
     per_minute_limit_per_origin: int = 20
     max_attempts: int = 2
     poll_interval_seconds: float = 2.0
-    #: motorista escolhido por codigo de origem: {"PDV": "loopback", "INK": "smtp_email"}
+    #: motorista escolhido por codigo de origem: {"PDV": "loopback", "HUB": "android_lan"}.
+    #: Nome de frente somente leitura pode ficar gravado da versao anterior, mas a
+    #: barra nao liga meio para ele.
     transports: dict[str, str] = field(default_factory=dict)
     #: ajustes de cada motorista, pelo nome: {"smtp_email": {...}, "android_lan": {...}}
     transport_settings: dict[str, dict] = field(default_factory=dict)
@@ -156,6 +158,8 @@ class MessagingConfig:
 
     def set_transport(self, origem: str, transport: str) -> None:
         origin = validar_origem(origem)
+        if origem_somente_leitura(origin):
+            raise ValueError(f"{origin} esta em somente leitura nesta versao: nao escolhe canal")
         name = str(transport or "").strip()
         if name:
             self.transports[origin] = name
@@ -171,9 +175,14 @@ class MessagingConfig:
         """Motoristas que alguem escolheu, sem repeticao e em ordem de nome.
 
         E a lista que a fabrica percorre: ninguem monta uma caixa postal ou um
-        celular que nenhuma origem foi usar.
+        celular que nenhuma origem foi usar. Origem em somente leitura nao cita
+        canal, mesmo que um arquivo antigo ainda traga a escolha gravada.
         """
-        citados = {nome for nome in self.transports.values() if nome}
+        citados = {
+            nome
+            for origem, nome in self.transports.items()
+            if nome and not origem_somente_leitura(origem)
+        }
         return tuple(sorted(citados))
 
     def settings_for(self, nome: str) -> dict:

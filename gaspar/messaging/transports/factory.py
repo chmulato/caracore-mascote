@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable
 
 from gaspar.messaging.errors import MessagingError, StorageError
+from gaspar.messaging.model import origem_somente_leitura
 from gaspar.messaging.transport import SmsTransportDriver
 from gaspar.messaging.vault import Vault
 
@@ -112,7 +113,11 @@ def montar_registry(
     escolheu fica desligada e o motivo vai para o log. Assim um erro de digitacao no
     arquivo do Hub nao tira o PDV do ar.
     """
-    citados = set(getattr(config, "meios_citados", ()) or ())
+    citados = {
+        nome
+        for origem, nome in (getattr(config, "transports", {}) or {}).items()
+        if str(nome or "").strip() and not origem_somente_leitura(origem)
+    }
     if email_fallback_autorizado(config):
         citados.add(NOME_EMAIL)
     registrados: list[str] = []
@@ -134,7 +139,13 @@ def email_fallback_autorizado(config: object) -> bool:
     if not _as_bool(getattr(config, "enabled", False), False):
         return False
     escolhas = getattr(config, "transports", {})
-    if not isinstance(escolhas, dict) or NOME_ANDROID_LAN not in escolhas.values():
+    if not isinstance(escolhas, dict):
+        return False
+    usa_celular = any(
+        str(nome or "").strip() == NOME_ANDROID_LAN and not origem_somente_leitura(origem)
+        for origem, nome in escolhas.items()
+    )
+    if not usa_celular:
         return False
     ajustes = getattr(config, "settings_for", dict)(NOME_EMAIL)
     if not isinstance(ajustes, dict):

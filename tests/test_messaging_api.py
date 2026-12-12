@@ -129,6 +129,17 @@ class ConfigTeste(TempTestCase):
         self.assertEqual(lida.transport_for("INK"), "smtp_email")
         self.assertEqual(lida.origins_with_transport, ("CSO", "INK"))
 
+    def test_frente_somente_leitura_nao_escolhe_canal_novo(self):
+        """O que ja estava gravado fica; o que a barra nao opera nao ganha escolha nova."""
+        config = MessagingConfig(transports={"INK": "smtp_email", "PDV": "loopback"})
+        self.assertEqual("smtp_email", config.transport_for("INK"))
+        for origem in ("INK", "CSO"):
+            with self.subTest(origem=origem), self.assertRaises(ValueError):
+                config.set_transport(origem, "loopback")
+        self.assertEqual({"INK": "smtp_email", "PDV": "loopback"}, config.transports)
+        config.set_transport("PDV", "")
+        self.assertEqual({"INK": "smtp_email"}, config.transports)
+
     def test_so_endereco_do_proprio_computador_aceito(self):
         for host in ("127.0.0.1", "localhost", "::1", "127.5.5.5"):
             self.assertTrue(is_loopback_host(host), host)
@@ -225,6 +236,21 @@ class ServicoTeste(TempTestCase):
         self.assertFalse(estado["meios"]["PDV"]["disponivel"])
         self.assertTrue(estado["assinatura_obrigatoria"])
         self.assertTrue(estado["chave_restrita_ao_dono"])
+
+    def test_a_barra_nao_liga_meio_de_frente_somente_leitura(self):
+        logs: list[str] = []
+        service = MessagingService(
+            self.config(transports={"PDV": "loopback", "INK": "loopback", "CSO": "loopback"}),
+            home=self.base,
+            on_log=logs.append,
+        )
+        self.addCleanup(service.close)
+        self.assertTrue(service.start(start_round=False, open_port=False))
+        self.assertIsNotNone(service.registry.driver_for("PDV"))
+        self.assertIsNone(service.registry.driver_for("INK"))
+        self.assertIsNone(service.registry.driver_for("CSO"))
+        self.assertEqual("", service.bind_transports()["INK"])
+        self.assertTrue(any("INK esta em somente leitura" in texto for texto in logs))
 
     def test_ronda_liquida_a_fila_sozinha(self):
         service = self.service(max_attempts=1, poll_interval_seconds=0.2)
@@ -414,6 +440,39 @@ class ContratoLocalTeste(TempTestCase):
         code, data = self.request("GET", "/v2")
         self.assertEqual(code, 200)
         self.assertEqual(data["fase"], "alpha")
+
+    def test_frente_somente_leitura_le_a_saude_mas_nao_enfileira(self):
+        tinta = self.service.issue_credential("INK")
+        code, data = self.request("GET", "/v2/health", credencial=tinta, sign=False)
+        self.assertEqual(200, code)
+        self.assertTrue(data["somente_leitura"])
+        self.assertEqual([], list(data["meios"]))
+        code, data = self.request(
+            "POST",
+            "/v2/messages",
+            {"id_externo": "agenda-1", "destino": NUMERO, "mensagem": CONTEUDO},
+            tinta,
+        )
+        self.assertEqual(403, code)
+        self.assertEqual("origem_somente_leitura", data["codigo"])
+        self.assertEqual(0, self.service.store.counts("INK")[STATUS_FILA], "nada foi enfileirado")
+
+    def test_frente_somente_leitura_nao_confere_nem_atribui_mas_continua_lendo(self):
+        tinta = self.service.issue_credential("CSO")
+        for rota, corpo in (
+            ("/v2/messages/qualquer/confirm", {"status": "entregue"}),
+            ("/v2/replies/qualquer/assign", {"id_externo": "nota-1"}),
+        ):
+            with self.subTest(rota=rota):
+                code, data = self.request("POST", rota, corpo, credencial=tinta)
+                self.assertEqual(403, code)
+                self.assertEqual("origem_somente_leitura", data["codigo"])
+                self.assertIn("somente leitura", data["error"])
+        for rota in ("/v2/health", "/v2/events", "/v2/replies"):
+            with self.subTest(leitura=rota):
+                code, data = self.request("GET", rota, credencial=tinta, sign=False)
+                self.assertEqual(200, code)
+                self.assertTrue(data["ok"], "a consulta segue liberada")
 
     def test_sem_credencial_nao_passa(self):
         code, data = self.request(

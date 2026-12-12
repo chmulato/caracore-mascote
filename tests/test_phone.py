@@ -199,6 +199,63 @@ class DiscoveryTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"psutil": None}):
             self.assertIn("255.255.255.255", discovery._broadcast_addresses())
 
+    def test_subnet_broadcast_is_derived_when_the_adapter_has_none(self):
+        class Endereco:
+            family = socket.AF_INET
+
+            def __init__(self, address, netmask, broadcast=None):
+                self.address = address
+                self.netmask = netmask
+                self.broadcast = broadcast
+
+        class PsutilDeMentira:
+            @staticmethod
+            def net_if_addrs():
+                return {
+                    "Wi-Fi": [
+                        Endereco("192.168.15.7", "255.255.255.0"),
+                        Endereco("127.0.0.1", "255.0.0.0", "127.255.255.255"),
+                    ]
+                }
+
+        with mock.patch.dict(sys.modules, {"psutil": PsutilDeMentira}):
+            alvos = discovery._broadcast_addresses()
+        # O adaptador veio sem broadcast; a mascara ainda da o destino da sub-rede.
+        self.assertIn("192.168.15.255", alvos)
+        self.assertIn("255.255.255.255", alvos)
+        self.assertNotIn("127.255.255.255", alvos)
+
+    def test_the_saved_host_is_asked_by_unicast_along_with_the_broadcasts(self):
+        fake = FakeUdp([socket.timeout()])
+        with mock.patch.object(discovery.socket, "socket", return_value=fake):
+            achados = discovery.discover(timeout=0.4, hosts=["192.168.15.22"])
+        destinos = {destino[0] for _dados, destino in fake.envios}
+        self.assertIn("192.168.15.22", destinos)
+        self.assertIn("255.255.255.255", destinos)
+        self.assertEqual(achados, [])
+
+    def test_a_loopback_saved_host_is_never_the_phone_of_the_store(self):
+        fake = FakeUdp([socket.timeout()])
+        with mock.patch.object(discovery.socket, "socket", return_value=fake):
+            discovery.discover(timeout=0.4, hosts=["127.0.0.1", "localhost", ""])
+        destinos = {destino[0] for _dados, destino in fake.envios}
+        self.assertNotIn("127.0.0.1", destinos)
+        self.assertNotIn("localhost", destinos)
+
+    def test_only_literal_ipv4_saved_hosts_are_asked(self):
+        """Nome de maquina pediria DNS dentro do laco; IPv6 nao fala com o celular."""
+        fake = FakeUdp([socket.timeout()])
+        with mock.patch.object(discovery.socket, "socket", return_value=fake):
+            discovery.discover(
+                timeout=0.4,
+                hosts=["celular-da-loja.local", "::1", "fe80::1", "192.168.15.9"],
+            )
+        destinos = {destino[0] for _dados, destino in fake.envios}
+        self.assertIn("192.168.15.9", destinos)
+        self.assertNotIn("celular-da-loja.local", destinos)
+        self.assertNotIn("::1", destinos)
+        self.assertNotIn("fe80::1", destinos)
+
 
 class FakeSock:
     def __init__(self, endereco="192.168.1.5", erro=None):

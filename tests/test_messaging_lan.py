@@ -27,13 +27,18 @@ import base64
 import json
 import socket
 import struct
+import tempfile
 import threading
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 from unittest import mock
 
-from gaspar.messaging.model import Message
+from gaspar.messaging.dispatcher import Dispatcher
+from gaspar.messaging.model import STATUS_FALHOU, STATUS_INCERTO, Message
+from gaspar.messaging.store import MessageStore
 from gaspar.messaging.transport import InboundReply
+from gaspar.messaging.transports import TransportRegistry
 from gaspar.messaging.transports import android_lan
 from gaspar.messaging.transports.android_lan import (
     ESTADO_ENTREGUE,
@@ -43,6 +48,7 @@ from gaspar.messaging.transports.android_lan import (
     LanSettings,
     _ler_ack,
 )
+from gaspar.messaging.vault import Vault
 from gaspar.sms import crypto, e2e, protocol
 
 NUMERO = "11988887777"
@@ -52,6 +58,9 @@ CHAVE_HUB = base64.b64encode(b"h" * 32).decode("ascii")
 CHAVE_ALHEIA = base64.b64encode(b"x" * 32).decode("ascii")
 #: codigo que o mascote nao conhece de nome: so o formato vale
 CHAVE_INK = base64.b64encode(b"i" * 32).decode("ascii")
+
+#: frase com que o app 2.0 recusa a origem que a chave nao cobre
+RECUSA_DE_ORIGEM = "a origem declarada nao bate com o pareamento deste celular"
 
 
 def pedido(**campo) -> Message:
@@ -801,18 +810,32 @@ class RecantosTeste(unittest.TestCase):
 class CelularLocal:
     """O aplicativo Android de mentirinha: TCP real, cifra real, chave real."""
 
-    def __init__(self, segredos, privada: bytes, *, responder: bool = True, segurar: bool = False):
+    def __init__(
+        self,
+        segredos,
+        privada: bytes,
+        *,
+        responder: bool = True,
+        segurar: bool = False,
+        origens: set[str] | None = None,
+        resposta: dict | None = None,
+    ):
         # Um segredo = o celular de hoje (uma chave unica por aparelho).
         # Varios segredos = o celular 2.0, com uma credencial por origem.
+        # ``origens`` limita quais produtos o pareamento cobre, como o app 2.0 faz;
+        # ``resposta`` troca o ACK quando o teste quer outro desfecho do aparelho.
         if isinstance(segredos, str):
             segredos = {"": segredos}
         self.segredos = {rotulo: crypto.key_from_base64(s) for rotulo, s in segredos.items()}
         self.privada = privada
         self.responder = responder
         self.segurar = segurar
+        self.origens = set(origens) if origens is not None else None
+        self.resposta = dict(resposta) if resposta else None
         self.comandos: list[dict] = []
         self.conteudos: list[dict] = []
         self.abertos_por: list[str] = []
+        self.recusas_de_origem = 0
         self.eros: list[Exception] = []
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.bind(("127.0.0.1", 0))
@@ -853,6 +876,13 @@ class CelularLocal:
         rotulo, comando, chave = self._abrir(corpo)
         self.comandos.append(comando)
         self.abertos_por.append(rotulo)
+        # Como o app 2.0: a chave que abriu tem de cobrir a origem declarada.
+        origem = str(comando.get("origem") or "").strip()
+        if self.origens is not None and origem and origem not in self.origens:
+            self.recusas_de_origem += 1
+            if self.responder:
+                self._responder(cliente, chave, {"ok": False, "error": RECUSA_DE_ORIGEM})
+            return
         envelope = comando.get("envelope")
         if envelope:
             etiqueta = str(comando.get("id") or "").encode("ascii")
@@ -873,7 +903,12 @@ class CelularLocal:
             return
         if self.responder:
             ack = {"ok": True, "id": comando.get("id", ""), "status": "aceito"}
-            cliente.sendall(protocol.frame(crypto.encrypt(chave, json.dumps(ack).encode("utf-8"))))
+            if self.resposta:
+                ack.update(self.resposta)
+            self._responder(cliente, chave, ack)
+
+    def _responder(self, cliente: socket.socket, chave: bytes, ack: dict) -> None:
+        cliente.sendall(protocol.frame(crypto.encrypt(chave, json.dumps(ack).encode("utf-8"))))
 
     @staticmethod
     def _exato(sock: socket.socket, tamanho: int) -> bytes:
@@ -981,6 +1016,152 @@ class PontaAPontaTeste(unittest.TestCase):
             self.assertEqual(celular.conteudos, [])
         finally:
             celular.fechar()
+
+
+# ------------------------------------------------- origens fora do pareamento
+
+
+class OrigemQueOCelularNaoConheceTeste(unittest.TestCase):
+    """O motorista conhece INK e CSO; o pareamento do celular 2.0 cobre PDV e HUB."""
+
+    def setUp(self):
+        self.aparelho = Aparelho()
+        self.celular = CelularLocal(CHAVE_PDV, self.aparelho.privada, origens={"PDV", "HUB"})
+        self.addCleanup(self.celular.fechar)
+        self.motorista_ = AndroidLanTransportDriver(
+            ajustes(
+                host="127.0.0.1",
+                porta=self.celular.port,
+                base_url="",
+                chave_celular=self.aparelho.publica,
+            ),
+            descoberta=lambda: [],
+        )
+
+    def test_ink_e_cso_chegam_ao_celular_e_a_recusa_dele_vira_recusa(self):
+        for indice, origem in enumerate(("INK", "CSO")):
+            resultado = self.motorista_.submit(
+                pedido(origem=origem, id=f"m-{indice}", external_id=f"ext-{indice}")
+            )
+            self.assertEqual(resultado.outcome, "recusado")
+            self.assertEqual(resultado.reason, RECUSA_DE_ORIGEM)
+        # O quadro saiu com a origem declarada e foi aberto pela chave comum: a
+        # recusa e do pareamento, nao da rede nem da cifra.
+        self.assertEqual([c["origem"] for c in self.celular.comandos], ["INK", "CSO"])
+        self.assertEqual(self.celular.recusas_de_origem, 2)
+        # O mesmo aparelho e a mesma chave aceitam PDV: a porta nao fechou para todos.
+        self.assertEqual(self.motorista_.submit(pedido(origem="PDV", id="m-pdv")).outcome, "aceito")
+        self.assertEqual(self.celular.recusas_de_origem, 2)
+
+
+# ------------------------------------------------------- ACK que nao volta
+
+
+class SemAckPorSegredoErradoTeste(unittest.TestCase):
+    """Sem ACK o pedido fica em duvida; falha confirmada e outra coisa."""
+
+    def setUp(self):
+        casa = tempfile.TemporaryDirectory()
+        self.addCleanup(casa.cleanup)
+        self.base = Path(casa.name)
+        vault = Vault.load_or_create(self.base / "messaging-vault.key")
+        self.store = MessageStore(self.base / "messaging.db", vault, max_pending=50)
+        self.addCleanup(lambda: self.store.close())
+        self.aparelho = Aparelho()
+
+    def _despacho(self, celular: CelularLocal, segredo: str, max_attempts: int) -> Dispatcher:
+        motorista_ = AndroidLanTransportDriver(
+            ajustes(
+                host="127.0.0.1",
+                porta=celular.port,
+                base_url="",
+                segredo=segredo,
+                chave_celular=self.aparelho.publica,
+                espera_ack=0.4,
+            ),
+            descoberta=lambda: [],
+        )
+        registro = TransportRegistry()
+        registro.register(motorista_)
+        registro.bind("PDV", motorista_.name)
+        return Dispatcher(self.store, registro, max_attempts=max_attempts)
+
+    def _guardar(self, externo: str):
+        mensagem, _ = self.store.enqueue(
+            origem="PDV",
+            external_id=externo,
+            recipient=NUMERO,
+            text=TEXTO,
+            idempotency_key="",
+        )
+        return mensagem
+
+    def test_segredo_errado_vira_incerto_e_nao_falha_confirmada(self):
+        duvida = self._guardar("venda-segredo")
+        celular = CelularLocal(CHAVE_HUB, self.aparelho.privada)
+        try:
+            despacho = self._despacho(celular, CHAVE_ALHEIA, max_attempts=2)
+            self.assertEqual(despacho.run_once(), 1)
+            depois = self.store.get("PDV", duvida.id)
+            self.assertEqual(depois.status, STATUS_INCERTO)
+            self.assertIn("nao respondeu", depois.motivo)
+            # O quadro chegou ao aparelho e ele fechou sem ACK: nada foi aberto.
+            self.assertEqual(celular.comandos, [])
+            self.assertEqual(len(celular.eros), 1)
+            # Incerto nao volta para a fila nem reabre a conexao na ronda seguinte.
+            self.assertEqual(despacho.run_once(), 0)
+            self.assertEqual(len(celular.eros), 1)
+        finally:
+            celular.fechar()
+
+        # Contraste: quando o celular responde que o radio falhou, a fila fecha
+        # como falhou - uma recusa dita pelo aparelho, nao uma duvida.
+        falha = self._guardar("venda-recusada")
+        celular_falho = CelularLocal(
+            CHAVE_PDV,
+            self.aparelho.privada,
+            resposta={"ok": False, "error": "falha ao enviar pelo radio"},
+        )
+        try:
+            despacho = self._despacho(celular_falho, CHAVE_PDV, max_attempts=1)
+            self.assertEqual(despacho.run_once(), 1)
+            recusado = self.store.get("PDV", falha.id)
+            self.assertEqual(recusado.status, STATUS_FALHOU)
+            self.assertEqual(recusado.motivo, "falha ao enviar pelo radio")
+        finally:
+            celular_falho.fechar()
+        self.assertNotEqual(depois.status, recusado.status)
+
+
+# ----------------------------------------------------------- ACK aguardando
+
+
+class AguardandoNoAckTeste(unittest.TestCase):
+    """ACK validado com ``aguardando`` e pedido nas maos do celular, nao duvida."""
+
+    def test_o_aguardando_do_celular_ja_conta_como_aceito(self):
+        aparelho = Aparelho()
+        celular = CelularLocal(CHAVE_PDV, aparelho.privada, resposta={"status": "aguardando"})
+        try:
+            motorista_ = AndroidLanTransportDriver(
+                ajustes(
+                    host="127.0.0.1",
+                    porta=celular.port,
+                    base_url="",
+                    chave_celular=aparelho.publica,
+                ),
+                descoberta=lambda: [],
+            )
+            resultado = motorista_.submit(pedido(id="m-aguardando"))
+        finally:
+            celular.fechar()
+        # O aparelho respondeu pelo canal certo e assumiu o pedido: aceito, com a
+        # referencia do proprio celular. Nao vira recusa nem incerto (o que faria
+        # o pedido ser reenviado e o cliente receber dois SMS).
+        self.assertEqual(resultado.outcome, "aceito")
+        self.assertEqual(resultado.reference, "m-aguardando")
+        self.assertEqual(resultado.reason, "pedido entregue ao celular")
+        self.assertEqual([c["origem"] for c in celular.comandos], ["PDV"])
 
 
 # ------------------------------------------------------------------- utilidade

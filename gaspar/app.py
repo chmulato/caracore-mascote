@@ -48,7 +48,7 @@ try:
     from .messaging.config import load_config as load_messaging_config
     from .messaging.convivencia import motivo_celular_reservado, origens_com_celular
     from .messaging.credentials import CredentialVault
-    from .messaging.model import ORIGENS_CONHECIDAS, validar_origem
+    from .messaging.model import ORIGENS_CONHECIDAS, origem_somente_leitura, validar_origem
     from .messaging.service import DB_FILENAME as MESSAGING_DB_FILENAME, MessagingService
     from .messaging.store import MessageStore
     from .messaging.transport import Health
@@ -132,6 +132,17 @@ CIFRA_DOS_ROTULOS = {
 ROTULO_DA_CIFRA = {valor: rotulo for rotulo, valor in CIFRA_DOS_ROTULOS.items()}
 
 
+#: segredos por origem que a janela mostra: campo -> (mapa selado no arquivo, origem).
+#: Em branco vale o segredo comum. E o que deixa o celular pareado por produto
+#: (PDV de um lado, Hub do outro) utilizavel sem editar o arquivo a mao.
+SEGREDOS_POR_ORIGEM_DA_TELA: dict[str, tuple[str, str]] = {
+    "segredo_pdv": ("segredos_por_origem_sealed", "PDV"),
+    "segredo_hub": ("segredos_por_origem_sealed", "HUB"),
+    "bridge_key_pdv": ("bridge_keys_sealed", "PDV"),
+    "bridge_key_hub": ("bridge_keys_sealed", "HUB"),
+}
+
+
 def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
     """Que ajuste de cada canal a janela mostra: chave, o que a tela diz, tipo, padrao.
 
@@ -157,12 +168,14 @@ def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
                 "",
             ),
             ("segredo", "Segredo do pareamento", "senha", ""),
+            ("segredo_pdv", "Segredo proprio do CaraCore PDV (vazio = o comum)", "senha", ""),
+            ("segredo_hub", "Segredo proprio do CaraCore Hub (vazio = o comum)", "senha", ""),
         ),
         CANAL_EMAIL: (
             ("enabled", "Esta caixa de e-mail esta ligada", "caixa", False),
             (
                 "fora_do_alcance",
-                "Autoriza e-mail quando o celular nao responder no Wi-Fi da loja",
+                CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE,
                 "caixa",
                 False,
             ),
@@ -175,6 +188,8 @@ def _campos_dos_canais() -> dict[str, tuple[tuple[str, str, str, object], ...]]:
             ("imap_host", "Servidor de entrada (le a resposta do celular)", "texto", ""),
             ("pop3_host", "Servidor de entrada em POP3, se nao houver IMAP", "texto", ""),
             ("bridge_key", "Chave da ponte", "senha", ""),
+            ("bridge_key_pdv", "Chave da ponte do CaraCore PDV (vazio = a comum)", "senha", ""),
+            ("bridge_key_hub", "Chave da ponte do CaraCore Hub (vazio = a comum)", "senha", ""),
         ),
     }
 
@@ -187,7 +202,9 @@ def _dimensao_de_tela(
     O tamanho pedido e o teto, nunca o piso: em tela pequena a janela fica mais baixa
     e o ``_corpo_rolavel`` do chamador e o que mantem os botoes alcancaveis. O piso
     nunca passa do tamanho que a janela recebeu, porque um ``minsize`` maior que a area
-    util faz o gerenciador de janelas devolver uma janela cortada.
+    util faz o gerenciador de janelas devolver uma janela cortada. A reserva de altura
+    (120 px) cobre barra de titulo e barra de tarefas; sem ela a janela encosta no
+    rodape da area de trabalho.
     """
     try:
         tela_l = int(window.winfo_screenwidth())
@@ -197,7 +214,7 @@ def _dimensao_de_tela(
     if tela_l < 240 or tela_a < 240:
         escolhida, escolhida_a = largura, altura
     else:
-        livre_l, livre_a = max(200, tela_l - 40), max(200, tela_a - 60)
+        livre_l, livre_a = max(200, tela_l - 40), max(200, tela_a - 120)
         escolhida, escolhida_a = min(largura, livre_l), min(altura, livre_a)
     if piso is None:
         piso_l, piso_a = max(320, largura - 120), max(240, altura - 160)
@@ -215,6 +232,7 @@ class GasparApp:
         self.closing = False
         self.settings: Settings = load_settings()
         self._panel_visible = not start_minimized
+        self._geometria_antes = ""
         self.log = EventLog(log_path(), enabled=self.settings.logging)
         self.tray_icon = None
         self.overlay: GasparOverlay | None = None
@@ -233,6 +251,16 @@ class GasparApp:
         self._sms_window = None
         self._sms_qr_window = None
         self._sms_qr_image_label = None
+        self.sms_qr_instrucoes_var = tk.StringVar(
+            master=root,
+            value=(
+                "1. No celular, abra o Gasparzinho.\n"
+                "2. Toque no botao de leitura de QR.\n"
+                "3. Aponte para o codigo abaixo.\n"
+                "O celular cria a propria chave e o conteudo passa a ir cifrado.\n"
+                "Sem o Gasparzinho instalado e pareado, o envio nao funciona."
+            ),
+        )
         self._meios_window = None
         self._meio_campos: dict[str, dict[str, object]] = {}
         self._msg_sondas: dict[str, str] = {}
@@ -273,13 +301,13 @@ class GasparApp:
 
     def _build_ui(self) -> None:
         self.root.title(f"{COMPANY} - Gaspar")
+        self.root.resizable(True, True)
         screen_width = self.root.winfo_screenwidth()
         screen_height = self.root.winfo_screenheight()
-        height = min(760, max(560, screen_height - 80))
-        x = max(0, (screen_width - 600) // 2)
-        y = max(0, (screen_height - height) // 3)
-        self.root.geometry(f"600x{height}+{x}+{y}")
-        self.root.minsize(560, 520)
+        largura, altura = _dimensao_de_tela(self.root, 960, 760, piso=(760, 560))
+        x = max(0, (screen_width - largura) // 2)
+        y = max(0, (screen_height - altura) // 3)
+        self.root.geometry(f"{largura}x{altura}+{x}+{y}")
         self._set_window_icon()
 
         style = ttk.Style(self.root)
@@ -339,16 +367,35 @@ class GasparApp:
         titles = ttk.Frame(header)
         titles.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Label(titles, text="Gaspar", style="Brand.TLabel").pack(anchor=tk.W)
-        ttk.Label(titles, text="Mascote Cara Core", style="Sub.TLabel").pack(anchor=tk.W)
+        self.cabecalho_papel_var = tk.StringVar(value="Protetor de tela da Cara Core")
+        ttk.Label(titles, textvariable=self.cabecalho_papel_var, style="Sub.TLabel").pack(anchor=tk.W)
+        self.cabecalho_dependencia_var = tk.StringVar(
+            value=(
+                "Presenca ativa, protetor de tela e mensagens para o PDV e o Hub. "
+                "O envio pelo celular precisa do Gasparzinho instalado e pareado."
+            )
+        )
         ttk.Label(
             titles,
-            text="Presenca ativa, protetor de tela dinamico e bem-estar no trabalho.",
+            textvariable=self.cabecalho_dependencia_var,
             style="Hint.TLabel",
             wraplength=420,
             justify=tk.LEFT,
         ).pack(anchor=tk.W, pady=(4, 0))
 
-        status = ttk.LabelFrame(container, text="Status", padding=10)
+        self._window_bar(container)
+
+        notebook = ttk.Notebook(container)
+        notebook.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
+        operacao = ttk.Frame(notebook, padding=(0, 8))
+        ajustes = ttk.Frame(notebook, padding=(0, 8))
+        notebook.add(operacao, text="Operacao")
+        notebook.add(ajustes, text="Ajustes")
+        self._notebook = notebook
+        self._aba_operacao = operacao
+        self._aba_ajustes = ajustes
+
+        status = ttk.LabelFrame(operacao, text="Status", padding=10)
         status.pack(fill=tk.X, pady=(10, 8))
         for column in (1, 3):
             status.columnconfigure(column, weight=1)
@@ -365,7 +412,7 @@ class GasparApp:
         ttk.Label(status, textvariable=self.next_var, style="Value.TLabel").grid(row=1, column=2, sticky=tk.W, padx=(20, 0))
         ttk.Label(status, textvariable=self.cycles_var, style="Value.TLabel").grid(row=1, column=4, sticky=tk.W, padx=(20, 0))
 
-        screen = ttk.Frame(container)
+        screen = ttk.Frame(operacao)
         screen.pack(fill=tk.X, pady=(0, 8))
         self.overlay_button = ttk.Button(screen, command=self.toggle_overlay)
         self.overlay_button.pack(side=tk.LEFT)
@@ -378,7 +425,29 @@ class GasparApp:
         ).pack(side=tk.LEFT, padx=(10, 0))
         self._refresh_overlay_button()
 
-        settings_frame = ttk.LabelFrame(container, text="Configuracao", padding=10)
+        cta = ttk.LabelFrame(operacao, text="Mensagens para o PDV e o Hub", padding=10)
+        cta.pack(fill=tk.X, pady=(0, 8))
+        self.cta_texto = tk.StringVar(
+            value=(
+                "O Gaspar e o protetor de tela da Cara Core Informatica e tambem envia "
+                "mensagens para os aplicativos CaraCore PDV e CaraCore Hub. Para o envio pelo "
+                "celular acontecer, o Gasparzinho precisa estar instalado e pareado no celular da "
+                "loja. CaraCore CSO e Ink Agenda ainda nao participam nesta versao: nao enviam "
+                "mensagens e nao recebem acesso por esta tela."
+            )
+        )
+        ttk.Label(
+            cta,
+            textvariable=self.cta_texto,
+            wraplength=520,
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W)
+        self.cta_button = ttk.Button(
+            cta, text="Abrir celular e pareamento", command=self.open_sms_panel
+        )
+        self.cta_button.pack(anchor=tk.W, pady=(8, 0))
+
+        settings_frame = ttk.LabelFrame(ajustes, text="Configuracao", padding=10)
         settings_frame.pack(fill=tk.X)
         settings_frame.columnconfigure(1, weight=1)
         settings_frame.columnconfigure(4, weight=1)
@@ -452,7 +521,7 @@ class GasparApp:
         self.opacity_label.pack(side=tk.LEFT)
 
         self.update_anchor = settings_frame
-        self.update_frame = ttk.LabelFrame(container, text="Atualizacao", padding=10)
+        self.update_frame = ttk.LabelFrame(ajustes, text="Atualizacao", padding=10)
         self.update_text_var = tk.StringVar()
         ttk.Label(
             self.update_frame,
@@ -505,7 +574,6 @@ class GasparApp:
             command=self.toggle_simulation,
         )
         self.action_button.pack(side=tk.LEFT)
-        ttk.Button(actions, text="Ocultar", command=self.hide_window).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(actions, text="Celular / SMS", command=self.open_sms_panel).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(actions, text="Abrir logs", command=self.open_logs).pack(side=tk.LEFT, padx=(8, 0))
 
@@ -516,7 +584,33 @@ class GasparApp:
             text=f"v{__version__} - {COMPANY}",
             style="Hint.TLabel",
         ).pack(side=tk.LEFT)
-        ttk.Button(footer, text="Sair", command=self.quit).pack(side=tk.RIGHT)
+
+    def _window_bar(self, parent: ttk.Frame) -> None:
+        """Controles de janela que existem no Windows e no Linux.
+
+        O "X" da moldura continua ocultando para a bandeja (a barra de tarefas nao
+        some por acidente); recolher, maximizar/restaurar e sair ficam aqui, sempre
+        no mesmo lugar nas duas plataformas.
+        """
+        barra = ttk.Frame(parent)
+        barra.pack(fill=tk.X, pady=(8, 0))
+        botoes = ttk.Frame(barra)
+        botoes.pack(side=tk.RIGHT)
+        self.min_button = ttk.Button(botoes, text="Recolher", command=self._recolher_janela)
+        self.min_button.pack(side=tk.LEFT)
+        self.max_button = ttk.Button(botoes, text="Maximizar", command=self._alternar_maximizacao)
+        self.max_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.hide_button = ttk.Button(botoes, text="Ocultar", command=self.hide_window)
+        self.hide_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.quit_button = ttk.Button(botoes, text="Sair", command=self.quit)
+        self.quit_button.pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Label(
+            barra,
+            text="O botao X oculta o Gaspar; use Sair para encerrar de vez.",
+            style="Hint.TLabel",
+            wraplength=360,
+            justify=tk.LEFT,
+        ).pack(side=tk.LEFT)
 
     def _make_log_tab(self, notebook: ttk.Notebook, title: str) -> tk.Text:
         frame = ttk.Frame(notebook)
@@ -582,11 +676,11 @@ class GasparApp:
             return
         window = tk.Toplevel(self.root)
         window.title("Gaspar - Celular / SMS")
-        _dimensao_de_tela(window, 580, 740, piso=(540, 620))
+        largura, _altura = _dimensao_de_tela(window, 900, 760, piso=(720, 620))
         window.transient(self.root)
         window.protocol("WM_DELETE_WINDOW", self._close_sms_window)
         self._sms_window = window
-        self._build_sms_window(window)
+        self._build_sms_window(window, largura)
         self._refresh_sms_ui()
         self._refresh_messaging_ui()
 
@@ -598,13 +692,23 @@ class GasparApp:
             except tk.TclError:
                 pass
 
-    def _build_sms_window(self, window: tk.Toplevel) -> None:
+    def _build_sms_window(self, window: tk.Toplevel, largura: int | None = None) -> None:
         outer, _casca = self._corpo_rolavel(window)
+        self._sms_corpo = outer
+        larga = bool(largura and largura >= 840)
+        self._sms_duas_colunas = larga
+        texto_largo = max(320, (largura - 60) // 2) if larga else 520
+        colunas = 2 if larga else 1
+        linha_barra = 3 if larga else 4
+        linha_recente = linha_barra + 1
+
         outer.columnconfigure(0, weight=1)
-        outer.rowconfigure(5, weight=1)
+        if larga:
+            outer.columnconfigure(1, weight=1)
+        outer.rowconfigure(linha_recente, weight=1)
 
         header = ttk.Frame(outer)
-        header.grid(row=0, column=0, sticky=tk.EW)
+        header.grid(row=0, column=0, columnspan=colunas, sticky=tk.EW)
         header.columnconfigure(0, weight=1)
         self.sms_status_var = tk.StringVar(value="Verificando a ponte de SMS...")
         self.sms_detail_var = tk.StringVar(value="")
@@ -620,21 +724,38 @@ class GasparApp:
             header,
             textvariable=self.sms_detail_var,
             style="Hint.TLabel",
-            wraplength=520,
+            wraplength=texto_largo if larga else 520,
             justify=tk.LEFT,
         ).grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
+        self.sms_cta_var = tk.StringVar(
+            value=(
+                "Gaspar e o protetor de tela da Cara Core. Para o PDV ou o Hub enviarem "
+                "pelo celular, instale o Gasparzinho no celular da loja e pareie com este "
+                "computador. CSO e Ink Agenda ainda nao participam nesta versao: nao enviam mensagens."
+            )
+        )
+        ttk.Label(
+            header,
+            textvariable=self.sms_cta_var,
+            wraplength=texto_largo if larga else 520,
+            justify=tk.LEFT,
+        ).grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=(6, 0))
 
         actions = ttk.Frame(outer)
-        actions.grid(row=1, column=0, sticky=tk.W, pady=(8, 0))
+        actions.grid(row=1, column=0, columnspan=colunas, sticky=tk.W, pady=(8, 0))
         ttk.Button(actions, text="Procurar celular", command=self._on_find_phone).pack(side=tk.LEFT)
-        ttk.Button(actions, text="Parear celular", command=self._on_show_qr).pack(side=tk.LEFT, padx=(8, 0))
+        self.sms_parear_button = ttk.Button(actions, text="Parear Gasparzinho", command=self._on_show_qr)
+        self.sms_parear_button.pack(side=tk.LEFT, padx=(8, 0))
 
         test = ttk.LabelFrame(outer, text="Envio de teste", padding=8)
-        test.grid(row=2, column=0, sticky=tk.EW, pady=(10, 0))
+        self.sms_teste_frame = test
+        test.grid(row=2, column=0, sticky=tk.EW, pady=(10, 0), padx=(0, 10) if larga else (0, 0))
         test.columnconfigure(1, weight=1)
         ttk.Label(test, text="Celular").grid(row=0, column=0, sticky=tk.W)
         self.sms_number_var = tk.StringVar(value="")
-        ttk.Entry(test, textvariable=self.sms_number_var, width=22).grid(row=0, column=1, sticky=tk.W, padx=(8, 8))
+        ttk.Entry(test, textvariable=self.sms_number_var, width=18 if larga else 22).grid(
+            row=0, column=1, sticky=tk.W, padx=(8, 8)
+        )
         ttk.Button(test, text="Enviar teste", command=self._on_test_send).grid(row=0, column=2, sticky=tk.E)
         ttk.Label(test, text="Mensagem").grid(row=1, column=0, sticky=tk.W, pady=(6, 0))
         self.sms_message_var = tk.StringVar(value="Teste do Gaspar: conexao com o celular funcionando.")
@@ -643,14 +764,21 @@ class GasparApp:
         )
 
         api = ttk.LabelFrame(outer, text="Integracao com o PDV", padding=8)
-        api.grid(row=3, column=0, sticky=tk.EW, pady=(10, 0))
+        self.sms_api_frame = api
+        api.grid(
+            row=2 if larga else 3,
+            column=1 if larga else 0,
+            sticky=tk.EW,
+            pady=(10, 0),
+            padx=(10, 0) if larga else (0, 0),
+        )
         api.columnconfigure(0, weight=1)
         self.sms_api_var = tk.StringVar(value="Ponte desligada")
         ttk.Label(
             api,
             textvariable=self.sms_api_var,
             style="Hint.TLabel",
-            wraplength=520,
+            wraplength=texto_largo,
             justify=tk.LEFT,
         ).grid(row=0, column=0, sticky=tk.W)
         ttk.Label(api, text="Token", style="Hint.TLabel").grid(row=1, column=0, sticky=tk.W, pady=(6, 0))
@@ -665,14 +793,14 @@ class GasparApp:
             api,
             text="Somente este computador pode pedir SMS, e cada pedido leva uma assinatura.",
             style="Hint.TLabel",
-            wraplength=520,
+            wraplength=texto_largo,
             justify=tk.LEFT,
         ).grid(row=3, column=0, sticky=tk.W, pady=(6, 0))
 
-        self._build_messaging_block(outer, 4)
+        self._build_messaging_block(outer, linha_barra, colunas)
 
         recent = ttk.LabelFrame(outer, text="Ultimos envios  |  ok entregue  + aceito pelo celular  ! falha", padding=8)
-        recent.grid(row=5, column=0, sticky=tk.NSEW, pady=(10, 0))
+        recent.grid(row=linha_recente, column=0, columnspan=colunas, sticky=tk.NSEW, pady=(10, 0))
         recent.columnconfigure(0, weight=1)
         recent.rowconfigure(0, weight=1)
         self.sms_text = tk.Text(
@@ -689,7 +817,7 @@ class GasparApp:
         self.sms_text.grid(row=0, column=0, sticky=tk.NSEW)
 
         footer = ttk.Frame(outer)
-        footer.grid(row=6, column=0, sticky=tk.EW, pady=(10, 0))
+        footer.grid(row=linha_recente + 1, column=0, columnspan=colunas, sticky=tk.EW, pady=(10, 0))
         ttk.Label(
             footer,
             text="O conteudo vai cifrado de ponta a ponta; a auditoria guarda so metadados.",
@@ -702,7 +830,7 @@ class GasparApp:
             self.sms_status_var.set("Ponte de SMS indisponivel")
             self.sms_detail_var.set(f"Dependencia ausente: {SMS_IMPORT_ERROR}")
 
-    def _build_messaging_block(self, outer: ttk.Frame, row: int) -> None:
+    def _build_messaging_block(self, outer: ttk.Frame, row: int, colunas: int = 1) -> None:
         """O quadro da barra 2.0 dentro da aba do celular.
 
         A tela nao fala em porta, motorista nem assinatura. O lojista ve duas
@@ -711,7 +839,7 @@ class GasparApp:
         voltar ao caixa.
         """
         quadro = ttk.LabelFrame(outer, text="Mensagens pelo computador (barra 2.0)", padding=8)
-        quadro.grid(row=row, column=0, sticky=tk.EW, pady=(10, 0))
+        quadro.grid(row=row, column=0, columnspan=colunas, sticky=tk.EW, pady=(10, 0))
         quadro.columnconfigure(1, weight=1)
         if not MESSAGING_AVAILABLE:
             ttk.Label(
@@ -722,19 +850,33 @@ class GasparApp:
                 justify=tk.LEFT,
             ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
             return
+        self.msg_dependencia_var = tk.StringVar(
+            value=(
+                "PDV e Hub enviam por este computador quando o canal escolhido esta ligado. "
+                "Pelo celular, o envio so funciona com o Gasparzinho instalado e pareado no "
+                "celular da loja. CSO e Ink Agenda ainda nao participam nesta versao: nao enviam "
+                "mensagens nem recebem acesso por esta tela."
+            )
+        )
+        ttk.Label(
+            quadro,
+            textvariable=self.msg_dependencia_var,
+            wraplength=520,
+            justify=tk.LEFT,
+        ).grid(row=0, column=0, columnspan=2, sticky=tk.W, pady=(0, 6))
         self.msg_enabled_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             quadro,
             text="Ligar a barra de mensagens",
             variable=self.msg_enabled_var,
             command=self._on_messaging_enabled,
-        ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        ).grid(row=1, column=0, columnspan=2, sticky=tk.W)
         self.msg_meio_var: dict[str, tk.StringVar] = {}
         self.msg_status_var: dict[str, tk.StringVar] = {}
         rotulos = [_rotulo_meio(nome) for nome in _canais_da_tela()]
         self.msg_rotulos = rotulos
         self.msg_quadro = quadro
-        linha = 1
+        linha = 2
         for origem in _origens_da_barra(self.messaging_config):
             linha = self._linha_de_origem(quadro, linha, origem, rotulos)
         self.msg_proxima_linha = linha
@@ -761,16 +903,25 @@ class GasparApp:
             wraplength=520,
             justify=tk.LEFT,
         ).grid(row=linha + 1, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
+        self.msg_alerta_var = tk.StringVar(value="")
+        ttk.Label(
+            quadro,
+            textvariable=self.msg_alerta_var,
+            style="Hint.TLabel",
+            wraplength=520,
+            justify=tk.LEFT,
+        ).grid(row=linha + 2, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
 
     def _montar_chave_de_alcance(self, pai: ttk.Frame) -> None:
         """A chave que decide se a mensagem pode sair da rede da loja. Nasce desligada."""
         self.msg_alcance_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
+        self.msg_alcance_check = ttk.Checkbutton(
             pai,
-            text="Liga fora de alcance",
+            text=CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE,
             variable=self.msg_alcance_var,
             command=self._on_fora_do_alcance,
-        ).grid(row=0, column=0, sticky=tk.W)
+        )
+        self.msg_alcance_check.grid(row=0, column=0, sticky=tk.W)
         self.msg_alcance_estado = tk.StringVar(value="")
         ttk.Label(
             pai, textvariable=self.msg_alcance_estado, style="Hint.TLabel", wraplength=520, justify=tk.LEFT
@@ -1060,7 +1211,8 @@ class GasparApp:
             "Esta opcao autoriza o envio por e-mail fora da rede da loja. Se a origem "
             "usar o celular pela rede local, o Gaspar tenta primeiro o Wi-Fi e so usa "
             "o e-mail se o celular nao responder; cada pedido novo testa o Wi-Fi outra "
-            "vez. Se a origem escolher a caixa de e-mail, ela usa sempre esse canal.\n\n"
+            "vez. Se a origem escolher a caixa de e-mail, ela usa sempre esse canal e "
+            "so envia com esta chave ligada.\n\n"
             "Desligada, nada e enviado por e-mail. Ligar agora?"
         )
 
@@ -1073,7 +1225,9 @@ class GasparApp:
         if desejado == self._fora_do_alcance_ligado():
             return
         if desejado and not messagebox.askyesno(
-            "Liga fora de alcance", self._pergunta_do_fora_do_alcance(), parent=self.root
+            CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE,
+            self._pergunta_do_fora_do_alcance(),
+            parent=self.root,
         ):
             self._refresh_messaging_ui()
             return
@@ -1081,20 +1235,27 @@ class GasparApp:
             self._refresh_messaging_ui()
             return
         if desejado:
-            self.log_event("Fora de alcance LIGADO: a caixa de e-mail da loja pode levar mensagens para fora.")
+            self.log_event(
+                "E-mail fora da loja autorizado: a caixa da loja pode levar mensagens para fora."
+            )
         else:
-            self.log_event("Fora de alcance desligado: nada sai pelo e-mail.")
+            self.log_event("E-mail fora da loja desautorizado: nada sai pelo e-mail.")
         self._reiniciar_a_barra()
 
     def _oferecer_o_fora_do_alcance(self) -> None:
         """O lojista acabou de escolher a caixa de e-mail: oferece a chave na hora."""
-        if messagebox.askyesno("Liga fora de alcance", self._pergunta_do_alcance_foro(), parent=self.root):
+        if messagebox.askyesno(
+            CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE,
+            self._pergunta_do_alcance_foro(),
+            parent=self.root,
+        ):
             self._gravar_fora_do_alcance(True)
 
     def _pergunta_do_alcance_foro(self) -> str:
         return (
             "A caixa de e-mail da loja so leva uma mensagem ate o celular quando ele esta "
-            "fora da rede da loja se a chave 'Liga fora de alcance' estiver ligada.\n\n"
+            f"fora da rede da loja se a chave '{CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE}' "
+            "estiver ligada.\n\n"
             "Ligar agora?"
         )
 
@@ -1106,12 +1267,14 @@ class GasparApp:
         escolhendo = [
             origem
             for origem in _origens_da_barra(config, self._msg_sondas.keys())
-            if config.transport_for(origem) == CANAL_EMAIL
+            if not origem_somente_leitura(origem)
+            and config.transport_for(origem) == CANAL_EMAIL
         ]
         usando_wifi = [
             origem
             for origem in _origens_da_barra(config, self._msg_sondas.keys())
-            if config.transport_for(origem) == CANAL_CELULAR
+            if not origem_somente_leitura(origem)
+            and config.transport_for(origem) == CANAL_CELULAR
         ]
         nomes = ", ".join(_rotulo_origem(origem) for origem in escolhendo)
         nomes_wifi = ", ".join(_rotulo_origem(origem) for origem in usando_wifi)
@@ -1133,10 +1296,16 @@ class GasparApp:
             return
         if escolhendo:
             estado.set(
-                f"Desligado. {nomes} escolheu a caixa de e-mail e esta parado: nada sai da rede da loja."
+                f"Desligado. {nomes} escolheu a caixa de e-mail e esta parado: nada sai da rede "
+                f"da loja. Ligue a chave '{CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE}' "
+                "para o e-mail sair."
             )
         elif usando_wifi:
-            estado.set(f"Desligado. {nomes_wifi} usa apenas o Wi-Fi da loja; nao ha envio por e-mail.")
+            estado.set(
+                f"Desligado. {nomes_wifi} usa apenas o Wi-Fi da loja; nao ha envio por e-mail. "
+                f"Ligue a chave '{CanalDeEmail.ROTULO_DA_CHAVE_FORA_DO_ALCANCE}' para liberar "
+                "a reserva pela caixa de e-mail."
+            )
         else:
             estado.set("Desligado. Nenhuma mensagem sai da rede da loja pela caixa de e-mail.")
 
@@ -1145,6 +1314,12 @@ class GasparApp:
         config = self.messaging_config
         variavel = getattr(self, "msg_meio_var", {}).get(origem)
         if config is None or variavel is None:
+            return
+        if origem_somente_leitura(origem):
+            variavel.set(_rotulo_meio(""))
+            self.log_event(
+                f"{_rotulo_origem(origem)} ainda nao participa nesta versao: nao envia mensagens."
+            )
             return
         rotulo = str(variavel.get()).strip()
         if rotulo not in APELIDO_DO_MEIO:
@@ -1217,7 +1392,13 @@ class GasparApp:
             row=linha, column=0, sticky=tk.W, pady=(6, 0)
         )
         escolha = tk.StringVar(value=_rotulo_meio(""))
-        combo = ttk.Combobox(quadro, textvariable=escolha, values=rotulos, state="readonly", width=32)
+        combo = ttk.Combobox(
+            quadro,
+            textvariable=escolha,
+            values=rotulos,
+            state="disabled" if origem_somente_leitura(origem) else "readonly",
+            width=32,
+        )
         combo.grid(row=linha, column=1, sticky=tk.EW, padx=(8, 0), pady=(6, 0))
         combo.bind("<<ComboboxSelected>>", lambda _evento, o=origem: self._on_meio_change(o))
         estado = tk.StringVar(value="")
@@ -1244,6 +1425,38 @@ class GasparApp:
             )
             self.msg_acoes.grid_configure(row=self.msg_proxima_linha)
 
+    def _aviso_do_segredo_comum(self) -> str:
+        """Aviso para a janela quando o celular tem segredo por origem e nenhum comum.
+
+        O aplicativo do celular sela o comprovante com o segredo comum. Sem esse
+        segredo guardado aqui, o comprovante nao abre: a mensagem ja saiu e o estado
+        da entrega fica em duvida.
+        """
+        config = self.messaging_config
+        if config is None:
+            return ""
+        ajustes = config.settings_for(CANAL_CELULAR)
+        if str(ajustes.get("segredo_sealed") or "").strip():
+            return ""
+        proprios = ajustes.get("segredos_por_origem_sealed")
+        if not isinstance(proprios, dict):
+            return ""
+        origens = [
+            origem
+            for mapa, origem in SEGREDOS_POR_ORIGEM_DA_TELA.values()
+            if mapa == "segredos_por_origem_sealed" and str(proprios.get(origem) or "").strip()
+        ]
+        if not origens:
+            return ""
+        nomes = " e ".join(_rotulo_origem(origem) for origem in origens)
+        return (
+            f"Atencao: {nomes} com segredo proprio, mas o segredo comum do celular esta "
+            "vazio. Um comprovante selado pelo celular com a chave comum nao abre aqui: a "
+            "mensagem ja saiu e a entrega fica em duvida, sem confirmacao. Preencha o "
+            "segredo comum em 'Ajustar celular e caixa de e-mail' para liberar esses "
+            "comprovantes."
+        )
+
     def _refresh_messaging_ui(self) -> None:
         """As linhas de resposta da barra: o que o arquivo diz e o que o canal informa."""
         if not MESSAGING_AVAILABLE or not hasattr(self, "msg_status_var"):
@@ -1252,6 +1465,9 @@ class GasparApp:
         if config is None:
             for origem, variavel in self.msg_status_var.items():
                 variavel.set(f"{_rotulo_origem(origem)}: ainda lendo os ajustes da barra.")
+            alerta = getattr(self, "msg_alerta_var", None)
+            if alerta is not None:
+                alerta.set("")
             return
         self.msg_enabled_var.set(config.enabled)
         self._acrescentar_origens_novas(config)
@@ -1261,6 +1477,15 @@ class GasparApp:
         self._refletir_fora_do_alcance(config)
         service = self.messaging_service
         for origem in _origens_da_barra(config, self._msg_sondas.keys()):
+            if origem_somente_leitura(origem):
+                escolha = self.msg_meio_var.get(origem)
+                if escolha is not None and escolha.get() != _rotulo_meio(""):
+                    escolha.set(_rotulo_meio(""))
+                self.msg_status_var[origem].set(
+                    f"{_rotulo_origem(origem)} ainda nao participa nesta versao: "
+                    "nao envia mensagens."
+                )
+                continue
             nome = config.transport_for(origem)
             escolha = self.msg_meio_var.get(origem)
             if escolha is not None and escolha.get() != _rotulo_meio(nome):
@@ -1284,6 +1509,9 @@ class GasparApp:
                 if config.enabled and origem in origens_com_celular(config):
                     texto += "  |  o celular esta com a barra; a ponte antiga esta cedida"
             self.msg_status_var[origem].set(texto)
+        alerta = getattr(self, "msg_alerta_var", None)
+        if alerta is not None:
+            alerta.set(self._aviso_do_segredo_comum())
         self._refresh_sondas()
 
     def _refresh_sondas(self) -> None:
@@ -1304,6 +1532,7 @@ class GasparApp:
         escolhas = [
             (origem, config.transport_for(origem))
             for origem in _origens_da_barra(config, self._msg_sondas.keys())
+            if not origem_somente_leitura(origem)
         ]
         escolhas = [(origem, nome) for origem, nome in escolhas if nome]
         if not escolhas:
@@ -1441,6 +1670,16 @@ class GasparApp:
         ttk.Button(botoes, text="Salvar", command=self._salvar_meios).pack(side=tk.RIGHT)
         ttk.Button(botoes, text="Fechar", command=self._close_meios_window).pack(side=tk.RIGHT, padx=(0, 8))
 
+    @staticmethod
+    def _tem_selo_de_segredo(chave: str, guardados: dict) -> bool:
+        """O campo ja tem selo? Vale tanto o campo unico quanto o mapa por origem."""
+        alvo = SEGREDOS_POR_ORIGEM_DA_TELA.get(chave)
+        if alvo is not None:
+            mapa, origem = alvo
+            blocos = guardados.get(mapa)
+            return isinstance(blocos, dict) and bool(str(blocos.get(origem) or "").strip())
+        return bool(guardados.get(f"{chave}_sealed"))
+
     def _campo_de_ajuste(
         self, quadro: ttk.Frame, indice: int, chave: str, rotulo: str, tipo: str, padrao: object, guardados: dict
     ):
@@ -1452,7 +1691,7 @@ class GasparApp:
             )
             return variavel
         aviso = rotulo
-        if tipo == "senha" and guardados.get(f"{chave}_sealed"):
+        if tipo == "senha" and self._tem_selo_de_segredo(chave, guardados):
             aviso = f"{rotulo} (ja guardada: deixe em branco para manter)"
         ttk.Label(quadro, text=aviso).grid(row=indice, column=0, sticky=tk.W, pady=(5, 0))
         if tipo == "senha":
@@ -1497,6 +1736,9 @@ class GasparApp:
             variavel = campos.get(chave)
             if variavel is None:
                 continue
+            if chave in SEGREDOS_POR_ORIGEM_DA_TELA:
+                # este campo mora num mapa por origem, tratado depois do laco
+                continue
             if tipo == "senha":
                 selo = f"{chave}_sealed"
                 digitado = str(variavel.get()).strip()
@@ -1511,6 +1753,19 @@ class GasparApp:
                 bloco[chave] = CIFRA_DOS_ROTULOS.get(str(variavel.get()).strip(), "ssl")
             else:
                 bloco[chave] = str(variavel.get()).strip()
+        for chave, (mapa_nome, origem) in SEGREDOS_POR_ORIGEM_DA_TELA.items():
+            variavel = campos.get(chave)
+            if variavel is None:
+                continue
+            mapa = bloco.get(mapa_nome)
+            mapa = dict(mapa) if isinstance(mapa, dict) else {}
+            digitado = str(variavel.get()).strip()
+            if digitado and vault is not None:
+                mapa[origem] = vault.seal(digitado)
+            if any(str(valor or "").strip() for valor in mapa.values()):
+                bloco[mapa_nome] = mapa
+            else:
+                bloco.pop(mapa_nome, None)
         return bloco
 
     def _salvar_meios(self) -> None:
@@ -1699,12 +1954,13 @@ class GasparApp:
             ttk.Label(quadro, text=rotulo).grid(row=indice, column=0, sticky=tk.W)
             campos[chave] = {"texto": texto, "entrada": entrada, "mostrar": mostrar}
         confirmar = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
+        caixa_de_confirmacao = ttk.Checkbutton(
             quadro,
             text="Vou copiar as duas chaves agora, na hora.",
             variable=confirmar,
             command=lambda o=origem: self._liberar_botoes_de_acesso(o),
-        ).grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(6, 0))
+        )
+        caixa_de_confirmacao.grid(row=2, column=0, columnspan=4, sticky=tk.W, pady=(6, 0))
         criar = ttk.Button(quadro, text="Criar acesso", command=lambda o=origem: self._emitir_acesso(o))
         criar.grid(row=3, column=0, sticky=tk.W, pady=(6, 0))
         criar.configure(state=tk.DISABLED)
@@ -1713,6 +1969,18 @@ class GasparApp:
         revogar.grid(row=3, column=1, columnspan=3, sticky=tk.W, padx=(8, 0), pady=(6, 0))
         if not float(dados.get("emitida_em") or 0.0) and not float(dados.get("girada_em") or 0.0):
             revogar.configure(state=tk.DISABLED)
+        if origem_somente_leitura(origem):
+            caixa_de_confirmacao.configure(state=tk.DISABLED)
+            ttk.Label(
+                quadro,
+                text=(
+                    "Ainda nao participa nesta versao: nao envia mensagens e esta janela nao "
+                    "cria nem troca as chaves deste programa."
+                ),
+                style="Hint.TLabel",
+                wraplength=500,
+                justify=tk.LEFT,
+            ).grid(row=4, column=0, columnspan=4, sticky=tk.W, pady=(6, 0))
         campos["confirmar"] = confirmar
         campos["criar"] = criar
         campos["revogar"] = revogar
@@ -1801,7 +2069,8 @@ class GasparApp:
         if not campos:
             return
         try:
-            campos["criar"].configure(state=tk.NORMAL if campos["confirmar"].get() else tk.DISABLED)
+            liberado = campos["confirmar"].get() and not origem_somente_leitura(origem)
+            campos["criar"].configure(state=tk.NORMAL if liberado else tk.DISABLED)
         except tk.TclError:
             pass
 
@@ -1818,12 +2087,22 @@ class GasparApp:
             if quando:
                 hora = datetime.fromtimestamp(quando).strftime("%d/%m/%Y %H:%M")
                 partes.append(f"{_rotulo_origem(origem)}: acesso criado em {hora}.")
+            elif origem_somente_leitura(origem):
+                partes.append(
+                    f"{_rotulo_origem(origem)}: ainda nao participa nesta versao; nao cria acesso."
+                )
             else:
                 partes.append(f"{_rotulo_origem(origem)}: ainda nao tem acesso criado.")
         self._set_estado_acesso("\n".join(partes))
 
     def _emitir_acesso(self, origem: str) -> None:
         """Pede o par de chaves de verdade a barra e mostra ele na janela, uma unica vez."""
+        if origem_somente_leitura(origem):
+            self._set_estado_acesso(
+                f"{_rotulo_origem(origem)} ainda nao participa nesta versao: "
+                "nao envia mensagens e nao cria acesso."
+            )
+            return
         campos = self._acesso_linhas.get(origem)
         if campos is not None and not campos["confirmar"].get():
             messagebox.showinfo(
@@ -1964,7 +2243,7 @@ class GasparApp:
 
     def _on_show_qr(self) -> None:
         if self.sms_config is None or self.sms_server is None:
-            messagebox.showinfo("Pareamento", "Ligue a ponte de SMS antes de parear o celular.", parent=self.root)
+            messagebox.showinfo("Pareamento", "Ligue a ponte de SMS antes de parear o Gasparzinho.", parent=self.root)
             return
         if self._sms_qr_window is not None and self._sms_qr_window.winfo_exists():
             self._sms_qr_window.deiconify()
@@ -1981,12 +2260,7 @@ class GasparApp:
         body.pack(fill=tk.BOTH, expand=True)
         ttk.Label(
             body,
-            text=(
-                "1. No celular, abra o aplicativo.\n"
-                "2. Toque no botao de leitura de QR.\n"
-                "3. Aponte para o codigo abaixo.\n"
-                "O celular cria a propria chave e o conteudo passa a ir cifrado."
-            ),
+            textvariable=self.sms_qr_instrucoes_var,
             justify=tk.LEFT,
         ).pack(anchor=tk.W)
         self._sms_qr_image_label = ttk.Label(body, text="Gerando QR...")
@@ -1998,7 +2272,21 @@ class GasparApp:
         ttk.Button(row, text="Fechar", command=self._close_qr_window).pack(side=tk.RIGHT)
         self._sms_qr_window = window
         self._refresh_qr_window()
-        window.geometry("+%d+%d" % (self.root.winfo_rootx() + 120, self.root.winfo_rooty() + 80))
+        self._posicionar_janela_filha(window, 120, 80)
+
+    def _posicionar_janela_filha(self, window: tk.Toplevel, deslocamento_x: int, deslocamento_y: int) -> None:
+        """Encosta a janela na mae sem deixar metade dela fora da area de trabalho."""
+        try:
+            window.update_idletasks()
+            largura = max(1, window.winfo_reqwidth())
+            altura = max(1, window.winfo_reqheight())
+            tela_l = int(window.winfo_screenwidth())
+            tela_a = int(window.winfo_screenheight())
+            x = min(max(0, self.root.winfo_rootx() + deslocamento_x), max(0, tela_l - largura))
+            y = min(max(0, self.root.winfo_rooty() + deslocamento_y), max(0, tela_a - altura))
+        except tk.TclError:
+            return
+        window.geometry(f"+{x}+{y}")
 
     def _refresh_qr_window(self) -> None:
         if self.sms_config is None:
@@ -2205,6 +2493,7 @@ class GasparApp:
 
     def _wire_events(self) -> None:
         self.root.protocol("WM_DELETE_WINDOW", self.hide_window)
+        self.root.bind("<Configure>", self._on_root_configure, add="+")
         self.interval_spin.bind("<FocusOut>", lambda _event: self._commit_interval())
         self.interval_spin.bind("<Return>", lambda _event: self._commit_interval(focus=True))
         self.key_combo.bind("<<ComboboxSelected>>", self._on_key_change)
@@ -2665,6 +2954,78 @@ class GasparApp:
         self._panel_visible = False
         if self.overlay is not None:
             self.overlay.set_panel_visible(False)
+
+    def _recolher_janela(self) -> None:
+        """Minimiza para a barra de tarefas, jeito que existe nas duas plataformas."""
+        try:
+            self.root.iconify()
+        except tk.TclError:
+            return
+        self._panel_visible = False
+        if self.overlay is not None:
+            self.overlay.set_panel_visible(False)
+        self.log_event("Painel recolhido.")
+
+    def _esta_maximizada(self) -> bool:
+        """Pergunta ao gerenciador de janelas; cada sistema responde de um jeito."""
+        try:
+            if str(self.root.state()) == "zoomed":
+                return True
+        except tk.TclError:
+            pass
+        try:
+            return bool(int(self.root.attributes("-zoomed")))
+        except (tk.TclError, TypeError, ValueError):
+            return False
+
+    def _maximizar_janela(self) -> None:
+        self._geometria_antes = self.root.geometry()
+        try:
+            self.root.state("zoomed")
+        except tk.TclError:
+            try:
+                self.root.attributes("-zoomed", True)
+            except tk.TclError:
+                largura = max(320, self.root.winfo_screenwidth())
+                altura = max(240, self.root.winfo_screenheight())
+                self.root.geometry(f"{largura}x{altura}+0+0")
+        self._atualizar_botao_maximizar()
+
+    def _restaurar_janela(self) -> None:
+        try:
+            self.root.state("normal")
+        except tk.TclError:
+            pass
+        try:
+            self.root.attributes("-zoomed", False)
+        except tk.TclError:
+            pass
+        geometria = getattr(self, "_geometria_antes", "")
+        if geometria:
+            try:
+                self.root.geometry(geometria)
+            except tk.TclError:
+                pass
+        self._atualizar_botao_maximizar()
+
+    def _alternar_maximizacao(self) -> None:
+        if self._esta_maximizada():
+            self._restaurar_janela()
+        else:
+            self._maximizar_janela()
+
+    def _atualizar_botao_maximizar(self) -> None:
+        botao = getattr(self, "max_button", None)
+        if botao is None:
+            return
+        try:
+            botao.configure(text="Restaurar" if self._esta_maximizada() else "Maximizar")
+        except tk.TclError:
+            pass
+
+    def _on_root_configure(self, event) -> None:
+        if event.widget is self.root:
+            self._atualizar_botao_maximizar()
 
     def show_panel(self) -> None:
         try:

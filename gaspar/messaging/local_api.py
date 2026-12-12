@@ -25,7 +25,13 @@ from gaspar.sms import signing
 
 from .config import MAX_BODY_BYTES, MessagingConfig, is_loopback_host
 from .errors import InvalidRequest, MessagingError, QueueFull, StorageError, UnknownMessage
-from .model import STATUS_ENTREGUE, STATUS_FALHOU, STATUS_INCERTO, validar_origem
+from .model import (
+    STATUS_ENTREGUE,
+    STATUS_FALHOU,
+    STATUS_INCERTO,
+    origem_somente_leitura,
+    validar_origem,
+)
 
 SERVICE_NAME = "gaspar-messaging"
 TOKEN_HEADER = "X-Api-Token"
@@ -254,6 +260,7 @@ class _ApiHandler(BaseHTTPRequestHandler):
                 "origem": origem,
                 "ativo": bool(self.api.config.enabled),
                 "porta": self.api.port,
+                "somente_leitura": origem_somente_leitura(origem),
                 "meios": meios,
                 "respostas_por_identificar": service.store.unowned_inbound_count(),
             },
@@ -328,11 +335,24 @@ class _ApiHandler(BaseHTTPRequestHandler):
         else:
             self._assign(path[len(_REPLIES_PREFIX) : -len(_ASSIGN_SUFFIX)].strip("/"), body)
 
+    def _recusa_se_somente_leitura(self, acao: str) -> bool:
+        """Leitura (saude, trilha, respostas) segue liberada; escrita nao."""
+        if not origem_somente_leitura(self._origem):
+            return False
+        self._fail(
+            403,
+            f"{self._origem} esta em somente leitura nesta versao: {acao}",
+            codigo="origem_somente_leitura",
+        )
+        return True
+
     def _enqueue(self, body: dict) -> None:
         service = self.api.service
         claimed = str(body.get("origem") or "").strip()
         if claimed and not _same_origin(claimed, self._origem):
             self._fail(403, "a credencial nao pertence a origem informada", codigo="origem_diferente")
+            return
+        if self._recusa_se_somente_leitura("nao enfileira pedido nem envia mensagem"):
             return
         if service.store.minute_count(self._origem) >= service.config.per_minute_limit_per_origin:
             self._fail(429, "limite por minuto desta origem atingido: aguarde alguns segundos")
@@ -368,6 +388,8 @@ class _ApiHandler(BaseHTTPRequestHandler):
             )
 
     def _confirm(self, message_id: str, body: dict) -> None:
+        if self._recusa_se_somente_leitura("nao confere pedido"):
+            return
         service = self.api.service
         message = service.store.get(self._origem, message_id)
         if message is None:
@@ -397,6 +419,8 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
     def _assign(self, inbound_id: str, body: dict) -> None:
         """O produto assume uma resposta que ainda nao tem dono, provendo o id_externo."""
+        if self._recusa_se_somente_leitura("nao atribui resposta"):
+            return
         service = self.api.service
         try:
             message = service.store.get_by_external(self._origem, str(body.get("id_externo") or ""))
