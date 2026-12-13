@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
 """Testes do lado que fala com o celular: TCP, descoberta na rede, IP local e QR."""

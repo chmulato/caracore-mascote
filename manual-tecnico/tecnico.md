@@ -4,7 +4,7 @@ Documentação para quem mantém, compila ou audita o Gaspar. O guia do usuário
 
 - Branch oficial: **master**
 - Versão: **1.7.4** (publicada)
-- Licença: **MIT**
+- Licença: **GPL-3.0-or-later**
 - Plataformas: **Windows 10/11** e **Linux (X11/XWayland)**
 
 ## Stack
