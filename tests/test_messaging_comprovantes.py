@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes da volta do SMS: o comprovante do celular chega, abre e escreve na fila.
 
 A ida ja tem teste proprio (``tests/test_messaging_lan.py``). Aqui o que se amarra

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Camada de mensageria do Gaspar 2.0 (Fase Alpha).
 
 Aqui nasce o barramento local que o PDV e o Hub vao compartilhar. Os produtos

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes do motor de simulacao de presenca, com backend falso e sem mexer no mouse."""
 
 from __future__ import annotations

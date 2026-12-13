@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes da fila isolada por origem: nada de cliente em claro e nada de tralha do vizinho.
 
 Sem rede, sem celular e sem dados reais: tudo acontece numa pasta temporaria.

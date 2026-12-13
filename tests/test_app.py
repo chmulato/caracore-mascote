@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Painel do Gaspar: constroi a janela de verdade, escondida, com dados temporarios.
 
 Os testes de tela pulam quando nao ha display (a esteira Linux roda sob xvfb).

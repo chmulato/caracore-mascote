@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Motorista da rede local: o celular que ja esta pareado pelo Wi-Fi da loja.
 
 O canal nao e novo. Desde a 1.7 o computador do balcao fala com o aplicativo

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Formato de conversa com o aplicativo Android (descoberta e comando)."""
 
 from __future__ import annotations

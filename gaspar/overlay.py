@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Janela flutuante do Gaspar: chroma key, translucidez, topmost e click-through."""
 
 from __future__ import annotations

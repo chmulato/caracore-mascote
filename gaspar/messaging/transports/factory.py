@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """A fabrica que transforma o ``messaging.json`` em motoristas vivos.
 
 Ate aqui, nenhum codigo do produto construia um motorista: a fila sabia o nome

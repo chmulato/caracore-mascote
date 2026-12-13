@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes da lista de modulos que precisa ir para o pacote (ressalva D6 da Alpha).
 
 Sem build e sem PyInstaller: aqui so se confere o texto dos dois specs contra os

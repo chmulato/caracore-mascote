@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Servidor HTTP local para o PDV e para o diagnostico do celular."""
 
 from __future__ import annotations

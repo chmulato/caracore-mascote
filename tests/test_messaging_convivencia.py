@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes da regra de convivencia pelo celular (Onda B6-A).
 
 O celular pareado pelo Wi-Fi escuta uma unica porta TCP, a 49998, e os dois motores

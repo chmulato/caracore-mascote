@@ -12,6 +12,20 @@ Ele foi feito para ser **discreto**. Não abre janelas por cima do seu trabalho,
 não rouba o foco do teclado, não bloqueia cliques e não mexe no mouse enquanto
 você está usando o computador.
 
+## Licença e Propriedade Intelectual
+
+O **Gaspar** é o nó desktop de um sistema de transmissão peer-to-peer (P2P)
+local via **Wi-Fi** e **Bluetooth**, atuando em conjunto com o **Gasparzinho**
+(aplicativo móvel) e o **Eco** (descoberta e enlace sem fio).
+
+Este software é distribuído sob a licença **GNU General Public License,
+versão 2.0 (GPL-2.0-only)**. Qualquer redistribuição ou modificação
+distribuída deve manter o código-fonte aberto sob a mesma licença.
+
+Desenvolvido e mantido por **Cara Core Informática**.
+
+Vitrine oficial de downloads: [https://download.caracore.com.br](https://download.caracore.com.br)
+
 |  |  |
 | --- | --- |
 | Branch oficial | **master** |
@@ -19,7 +33,7 @@ você está usando o computador.
 | Aplicativo do celular | **Gasparzinho**, mantido em repositório separado |
 | Código e informações do Gasparzinho | [Repositório do aplicativo](https://github.com/chmulato/caracore-gasparzinho) |
 | Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
-| Licença | **MIT**, só para o código |
+| Licença | **GPL-2.0-only**, só para o código |
 | Plataformas | **Windows 10/11** e **Linux** |
 | Empresa | **Cara Core Informática** |
 | Titularidade | **Christian Vladimir Uhdre Mulato** e **Cara Core Informática** — marca, mascote, arte e textos com todos os direitos reservados; personagens e artes fora da licença do código, registrados em [NOTICE](NOTICE) |
@@ -278,16 +292,26 @@ versão que não instala nada, basta apagar o arquivo baixado.
 - **BlackBox e telemetria:** [guia do BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html)
 - **Detalhes técnicos:** [guia técnico](manual-tecnico/tecnico.md)
 
-## Licença e créditos
+## Licença e Propriedade Intelectual
 
-O código é distribuído sob a licença **MIT**. Consulte [LICENSE](LICENSE).
+O **Gaspar** é o nó desktop de um sistema de transmissão peer-to-peer (P2P)
+local via **Wi-Fi** e **Bluetooth**, atuando em conjunto com o **Gasparzinho**
+(aplicativo móvel) e o **Eco** (descoberta e enlace sem fio).
+
+O código é distribuído sob a licença **GNU General Public License, versão 2.0
+(GPL-2.0-only)**. Consulte [LICENSE](LICENSE). Qualquer redistribuição ou
+modificação distribuída deve manter o código-fonte aberto sob a mesma licença.
+
+Desenvolvido e mantido por **Cara Core Informática**.
+
+Vitrine oficial de downloads: [https://download.caracore.com.br](https://download.caracore.com.br)
 
 A marca **Gaspar**, o desenho do mascote, a identidade visual da casa e os textos
 desta vitrine e desta documentação são propriedade intelectual exclusiva de
 **Christian Vladimir Uhdre Mulato** e da **Cara Core Informática**, com todos os
 direitos reservados, protegidos pela Lei de Software (Lei nº 9.609/1998) e pela
-Lei de Direitos Autorais (Lei nº 9.610/1998). A licença MIT alcança o código; não
-alcança a marca, o logotipo, o desenho do mascote nem os textos.
+Lei de Direitos Autorais (Lei nº 9.610/1998). A licença GPL-2.0-only alcança o
+código; não alcança a marca, o logotipo, o desenho do mascote nem os textos.
 
 - **Cara Core Informática**
 - Autor: Christian Vladimir Uhdre Mulato

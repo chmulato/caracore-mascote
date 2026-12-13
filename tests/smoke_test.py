@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Teste de fumaca do Gaspar: configuracao, hosts, motor e overlay real.
 
 Uso: python tests/smoke_test.py

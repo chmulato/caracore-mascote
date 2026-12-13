@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Localizacao de recursos empacotados e da pasta de dados do usuario."""
 
 from __future__ import annotations

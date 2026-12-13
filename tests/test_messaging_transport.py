@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes do contrato dos motoristas e do motor da fila.
 
 Nenhum deles mexe em celular, modem ou caixa postal: o motorista de referencia e

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes do contrato local, das credenciais por origem e da fachada do servico.
 
 Tudo numa pasta temporaria, com porta escolhida pelo sistema e o motorista de
