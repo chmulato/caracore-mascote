@@ -20,7 +20,7 @@ conexao para descobrir de quem e o celular.
 
 from __future__ import annotations
 
-from .model import validar_origem
+from .model import origem_somente_leitura, validar_origem
 from .transports.android_lan import NOME_MOTORISTA as NOME_MEIO_CELULAR
 
 __all__ = [
@@ -45,6 +45,9 @@ def origens_com_celular(config: object) -> tuple[str, ...]:
         try:
             origem = validar_origem(chave)
         except ValueError:
+            continue
+        if origem_somente_leitura(origem):
+            # Frente futura nao tira o celular da ponte 1.7: ela nao envia nada.
             continue
         if str(nome or "").strip() == NOME_MEIO_CELULAR:
             citadas.append(origem)

@@ -208,7 +208,8 @@ class SmsBridge:
         return {"jobs": removed}
 
     def refresh_phone(self) -> dict:
-        found = self._discovery(self.discovery_timeout)
+        salvo = (self.config.phone_host or "").strip()
+        found = self._discovery(self.discovery_timeout, hosts=[salvo] if salvo else [])
         if not found:
             self._online = False
             self._log("Nenhum celular respondeu na rede.")

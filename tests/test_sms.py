@@ -721,6 +721,19 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(data["ok"])
 
+    def test_legacy_list_route_is_kept(self):
+        code, data = self.request("GET", "/api/sms", token="token-de-teste")
+        self.assertEqual(code, 200)
+        self.assertTrue(data["ok"])
+        self.assertIn("items", data)
+
+    def test_legacy_e2e_state_route_is_kept(self):
+        code, data = self.request("GET", "/api/sms/e2e", token="token-de-teste")
+        self.assertEqual(code, 200)
+        self.assertTrue(data["ok"])
+        self.assertIn("e2e_required", data)
+        self.assertIn("phone_key", data)
+
     def test_sms_requires_token(self):
         code, data = self.request("POST", "/api/sms", {"number": "5511999999999", "message": "oi"})
         self.assertEqual(code, 401)

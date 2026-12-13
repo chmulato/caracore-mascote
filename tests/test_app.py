@@ -399,6 +399,34 @@ class ConstrucaoTests(PainelBase):
         self.assertFalse(self.app.var_startup.get())
         self.assertIsNotNone(self.app._logo)
 
+    def test_o_cta_explica_a_identidade_e_a_dependencia_do_gasparzinho(self):
+        """O painel diz o que o Gaspar e e o que falta para o envio funcionar."""
+        texto = self.app.cta_texto.get()
+        for termo in (
+            "protetor de tela",
+            "CaraCore PDV",
+            "CaraCore Hub",
+            "Gasparzinho",
+            "instalado",
+            "pareado",
+            "ainda nao participam nesta versao",
+            "CaraCore CSO",
+            "Ink Agenda",
+        ):
+            self.assertIn(termo, texto)
+        self.assertEqual("Abrir celular e pareamento", self.app.cta_button.cget("text"))
+        self.app.cta_button.invoke()
+        self.pump()
+        self.assertIsNotNone(self.app._sms_window, "o CTA abre o painel do celular")
+        self.app._close_sms_window()
+
+    def test_o_cabecalho_diz_o_papel_e_a_dependencia_do_gasparzinho(self):
+        """O topo da janela apresenta o Gaspar como protetor de tela e diz o que falta."""
+        self.assertEqual("Protetor de tela da Cara Core", self.app.cabecalho_papel_var.get())
+        texto = self.app.cabecalho_dependencia_var.get()
+        for termo in ("protetor de tela", "PDV", "Hub", "Gasparzinho", "instalado", "pareado"):
+            self.assertIn(termo, texto)
+
     def test_com_o_padrao_desligado_o_botao_ativar_nao_inicia_nada(self):
         self.app.engine = FakeEngine()
         with mock.patch.object(app_module.messagebox, "showwarning") as aviso:
@@ -731,6 +759,13 @@ class CelularSmsTests(PainelBase):
         self.assertIsNotNone(self.app._sms_qr_window)
         self.assertIsNotNone(self.app._sms_qr_photo)
         self.assertTrue(any("QR de pareamento exibido." in l for l in self.app._events_backlog))
+        instrucoes = self.app.sms_qr_instrucoes_var.get()
+        for termo in (
+            "No celular, abra o Gasparzinho",
+            "Aponte para o codigo abaixo",
+            "Sem o Gasparzinho instalado e pareado",
+        ):
+            self.assertIn(termo, instrucoes)
         primeira = self.app._sms_qr_window
         self.app._on_show_qr()
         self.pump()
@@ -1198,6 +1233,35 @@ class TelaDaBarraTests(PainelBase):
         self.app._refresh_messaging_ui()
         self.assertIn("pronto para enviar - android-lan", self.app.msg_status_var["PDV"].get())
 
+    def test_avisa_quando_ha_segredo_por_origem_sem_o_segredo_comum(self):
+        """O celular sela o comprovante com a chave comum: sem ela, a entrega fica em duvida."""
+        self.gravar_e_ler(
+            enabled=False,
+            transport_settings={
+                MEIO_CELULAR: {
+                    "segredos_por_origem_sealed": {"PDV": "selo-pdv", "HUB": "selo-hub"}
+                }
+            },
+        )
+        aviso = self.app.msg_alerta_var.get()
+        self.assertIn("segredo comum do celular esta vazio", aviso)
+        self.assertIn("CaraCore PDV", aviso)
+        self.assertIn("CaraCore Hub", aviso)
+        self.assertIn("comprovante", aviso)
+        self.assertIn("a entrega fica em duvida", aviso)
+        self.assertNotIn("aguardando", aviso, "a mensagem sai; quem espera confirmacao e o estado")
+        # com a chave comum guardada, o aviso some
+        self.gravar_e_ler(
+            enabled=False,
+            transport_settings={
+                MEIO_CELULAR: {
+                    "segredo_sealed": "selo-comum",
+                    "segredos_por_origem_sealed": {"PDV": "selo-pdv"},
+                }
+            },
+        )
+        self.assertEqual("", self.app.msg_alerta_var.get())
+
     def test_a_tela_nao_oferece_o_canal_que_nao_tem_codigo(self):
         self.assertEqual(
             ["", MEIO_CELULAR, "loopback", EmailBridgeDriver.name], app_module._canais_da_tela()
@@ -1233,20 +1297,20 @@ class TelaDaBarraTests(PainelBase):
         # o celular continua reservado: ainda ha um programa usando-o
         self.assertIn("a ponte antiga esta cedida", self.app.msg_status_var["HUB"].get())
 
-    def test_codigo_novo_do_arquivo_ganha_linha_na_barra(self):
-        """Ink ou CSO ligado no arquivo aparece na tela sem esperar versao nova do mascote."""
-        self.gravar_e_ler(enabled=True, transports={"INK": MEIO_CELULAR, "loja de apoio": "x"})
+    def test_as_frentes_reservadas_aparecem_sem_canal_e_nao_trocam(self):
+        """Ink e CSO existem no contrato, mas ainda nao participam nesta versao."""
+        self.gravar_e_ler(enabled=True, transports={"INK": MEIO_CELULAR, "CSO": "loopback"})
         self.assertEqual(["CSO", "HUB", "INK", "PDV"], sorted(self.app.msg_meio_var))
-        self.assertEqual(app_module._rotulo_meio(MEIO_CELULAR), self.app.msg_meio_var["INK"].get())
+        self.assertEqual(app_module._rotulo_meio(""), self.app.msg_meio_var["INK"].get())
         self.assertEqual(app_module._rotulo_meio(""), self.app.msg_meio_var["CSO"].get())
-        self.assertIn("Ink Agenda por ", self.app.msg_status_var["INK"].get())
-        self.assertIn("CaraCore CSO nao envia mensagens", self.app.msg_status_var["CSO"].get())
-        # as quatro linhas da tela nao viram quatro chaves no arquivo, e a chave
-        # torta que alguem digitou a mao sai limpa na primeira reescrita
+        self.assertIn("Ink Agenda ainda nao participa", self.app.msg_status_var["INK"].get())
+        self.assertIn("CaraCore CSO ainda nao participa", self.app.msg_status_var["CSO"].get())
+        # a tentativa de escolher canal nao grava nada e a linha volta ao "sem canal"
         self.app.msg_meio_var["CSO"].set(app_module._rotulo_meio("loopback"))
         self.app._on_meio_change("CSO")
+        self.assertEqual(app_module._rotulo_meio(""), self.app.msg_meio_var["CSO"].get())
         self.assertEqual(
-            {"CSO": "loopback", "INK": MEIO_CELULAR}, self.no_arquivo()["transports"]
+            {"INK": MEIO_CELULAR, "CSO": "loopback"}, self.no_arquivo()["transports"]
         )
 
     def test_ligar_a_barra_pelo_painel_sobe_o_motor_e_grava(self):
@@ -1396,6 +1460,42 @@ class TelaDaBarraTests(PainelBase):
         bloco = self.no_arquivo()["transport_settings"][EmailBridgeDriver.name]
         self.assertNotIn("password_sealed", bloco)
         self.assertNotIn("bridge_key_sealed", bloco)
+        self.assertNotIn("bridge_keys_sealed", bloco)
+
+    def test_o_painel_guarda_o_segredo_proprio_do_hub_sem_texto_claro(self):
+        """O celular pareado por produto (PDV e Hub) fica utilizavel pela propria janela."""
+        self.gravar_e_ler(enabled=True, transports={"PDV": MEIO_CELULAR, "HUB": MEIO_CELULAR})
+        campos = self.abrir_ajustes()[MEIO_CELULAR]
+        campos["segredo"].set("segredo-comum")
+        campos["segredo_hub"].set("segredo-so-do-hub")
+        self.app._salvar_meios()
+        bruto = self.arquivo.read_text(encoding="utf-8")
+        self.assertNotIn("segredo-so-do-hub", bruto)
+        bloco = self.no_arquivo()["transport_settings"][MEIO_CELULAR]
+        self.assertNotIn("segredos_por_origem", bloco, "o mapa aberto nunca vai para o disco")
+        selo = bloco["segredos_por_origem_sealed"]["HUB"]
+        cofre = Vault.load_or_create(data_dir() / MESSAGING_KEY_FILENAME)
+        self.assertEqual("segredo-so-do-hub", cofre.open(selo))
+        motorista = construir(MEIO_CELULAR, bloco, vault=cofre, home=data_dir())
+        self.assertEqual("segredo-so-do-hub", motorista.settings.segredo_para("HUB"))
+        self.assertEqual("segredo-comum", motorista.settings.segredo_para("PDV"))
+
+    def test_o_painel_guarda_a_chave_da_ponte_propria_do_hub(self):
+        """A caixa de e-mail tambem aceita a chave do Hub, mantendo a comum como reserva."""
+        self.gravar_e_ler(enabled=True, transports={"HUB": EmailBridgeDriver.name})
+        campos = self.abrir_ajustes()[EmailBridgeDriver.name]
+        campos["bridge_key"].set("chave-comum")
+        campos["bridge_key_hub"].set("chave-so-do-hub")
+        self.app._salvar_meios()
+        bruto = self.arquivo.read_text(encoding="utf-8")
+        self.assertNotIn("chave-so-do-hub", bruto)
+        bloco = self.no_arquivo()["transport_settings"][EmailBridgeDriver.name]
+        self.assertNotIn("bridge_keys", bloco, "o mapa aberto nunca vai para o disco")
+        cofre = Vault.load_or_create(data_dir() / MESSAGING_KEY_FILENAME)
+        self.assertEqual("chave-so-do-hub", cofre.open(bloco["bridge_keys_sealed"]["HUB"]))
+        motorista = construir(EmailBridgeDriver.name, bloco, vault=cofre, home=data_dir())
+        self.assertEqual("chave-so-do-hub", cofre.open(motorista.settings.chave_selada_para("HUB")))
+        self.assertEqual("chave-comum", cofre.open(motorista.settings.chave_selada_para("PDV")))
 
     def test_a_porta_em_branco_monta_o_canal_na_porta_do_motorista(self):
         """A janela escreve texto; o motorista converte. Porta em branco nao e porta quebrada."""
@@ -1796,18 +1896,19 @@ class AcessoDeProgramaTests(PainelBase):
     # ------------------------------------------------- paridade entre os programas da casa
 
     def test_o_ciclo_de_acesso_fecha_para_todo_programa_conhecido(self):
-        """Criar, girar e revogar vale igual para cada programa, nao so para o PDV.
+        """Criar, girar e revogar vale para os programas que enviam; os reservados so leem.
 
         A janela foi escrita quando so o PDV existia e os casos acima batem no nome dele.
-        Aqui o mesmo corpo roda para os quatro codigos que o contrato conhece: a linha
-        aparece, o rotulo e o do proprio programa, a chave sai do cofre pelo token, girar
-        derruba o par anterior e revogar tira do ar sem deixar nada na memoria da janela.
+        Aqui o mesmo corpo roda para os quatro codigos que o contrato conhece: para PDV e
+        Hub a linha aparece, o rotulo e o do proprio programa, a chave sai do cofre pelo
+        token, girar derruba o par anterior e revogar tira do ar. Ink e CSO continuam na
+        lista, mas com a criacao bloqueada.
         """
         self.abrir_acesso()
         self.assertEqual(set(ORIGENS_CONHECIDAS), set(self.app._acesso_linhas))
         botoes = [self.app._acesso_linhas[o]["criar"] for o in ORIGENS_CONHECIDAS]
         self.assertEqual(len(ORIGENS_CONHECIDAS), len({id(b) for b in botoes}), "cada programa tem o seu quadro")
-        for origem in ORIGENS_CONHECIDAS:
+        for origem in ("PDV", "HUB"):
             with self.subTest(origem=origem):
                 rotulo = app_module._rotulo_origem(origem)
                 linhas = self.app._acesso_linhas
@@ -1835,6 +1936,27 @@ class AcessoDeProgramaTests(PainelBase):
                 self.assertNotIn(origem, self.app._acesso_pares, "a janela esqueceu as chaves")
                 self.assertIn(f"{rotulo}: ainda nao tem acesso criado", self.app._acesso_estado.get())
                 self.assertEqual(1, int(self.app._acesso_linhas[origem]["revogar"].instate(["disabled"])))
+        estado_inicial = self.app._acesso_estado.get()
+        for origem in ("INK", "CSO"):
+            self.assertIn(
+                f"{app_module._rotulo_origem(origem)}: ainda nao participa nesta versao; nao cria acesso",
+                estado_inicial,
+            )
+        self.assertNotIn("consulta", estado_inicial, "a tela nao promete consulta que nao entrega")
+        for origem in ("INK", "CSO"):
+            with self.subTest(reservada=origem):
+                rotulo = app_module._rotulo_origem(origem)
+                self.habilitar(origem)
+                self.assertEqual(
+                    1,
+                    int(self.app._acesso_linhas[origem]["criar"].instate(["disabled"])),
+                    "a caixa marcada nao libera a criacao de um programa reservado",
+                )
+                self.app._emitir_acesso(origem)
+                self.assertFalse(self.cofre().exists(origem))
+                self.assertNotIn(origem, self.app._acesso_pares)
+                self.assertIn(f"{rotulo} ainda nao participa", self.app._acesso_estado.get())
+                self.assertNotIn("consulta", self.app._acesso_estado.get())
         self.assertEqual(
             {},
             {o: v for o, v in self.cofre().describe().items() if v["emitida_em"]},
@@ -1917,7 +2039,7 @@ class AcessoDeProgramaTests(PainelBase):
 
 
 class ForaDoAlcancePainelTests(PainelBase):
-    """A chave "Liga fora de alcance" na barra do painel (onda e-mail, 29/11/2026).
+    """A chave "Autoriza e-mail quando o celular nao responder no Wi-Fi da loja" no painel.
 
     O que aqui se amarra: a chave nasce desligada, ligar pede um sim e desligar nunca
     pede, o que o disco recusou volta atras, a linha embaixo da chave diz pelo nome quem
@@ -1967,7 +2089,7 @@ class ForaDoAlcancePainelTests(PainelBase):
         self.assertIs(self._fora_do_alcance_ligado_da(config), False)
         self.assertNotIn("fora_do_alcance", self.bloco_no_arquivo())
         self.assertIs(self.app.msg_alcance_var.get(), False, "a tela volta ao que o arquivo diz")
-        self.assertFalse(any("Fora de alcance" in l for l in self.app._events_backlog))
+        self.assertFalse(any("fora da loja autorizado" in l for l in self.app._events_backlog))
 
     def test_ligar_com_o_sim_grava_a_chave_e_registra_sem_segredo(self):
         self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
@@ -1975,7 +2097,7 @@ class ForaDoAlcancePainelTests(PainelBase):
             self.app.msg_alcance_var.set(True)
             self.app._on_fora_do_alcance()
         self.assertIs(self.bloco_no_arquivo().get("fora_do_alcance"), True)
-        self.assertTrue(any("Fora de alcance LIGADO" in l for l in self.app._events_backlog))
+        self.assertTrue(any("E-mail fora da loja autorizado" in l for l in self.app._events_backlog))
         registro = self.app._events_backlog + self.app._system_backlog
         self.assertTrue(all("password" not in l and "senha" not in l for l in registro), registro)
 
@@ -1991,7 +2113,7 @@ class ForaDoAlcancePainelTests(PainelBase):
         self.assertEqual(0, pergunta.call_count, "fechar a saida nunca pede confirmacao")
         self.assertIs(config.settings_for(EmailBridgeDriver.name)["fora_do_alcance"], False)
         self.assertIs(self.bloco_no_arquivo()["fora_do_alcance"], False)
-        self.assertTrue(any("Fora de alcance desligado" in l for l in self.app._events_backlog))
+        self.assertTrue(any("E-mail fora da loja desautorizado" in l for l in self.app._events_backlog))
 
     def test_o_disco_que_recusa_devolve_a_chave_para_o_lugar(self):
         config = self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name})
@@ -2018,6 +2140,31 @@ class ForaDoAlcancePainelTests(PainelBase):
             transport_settings={EmailBridgeDriver.name: {"fora_do_alcance": True}},
         )
         self.assertIn("Ligado. CaraCore PDV envia pela caixa de e-mail", self.app.msg_alcance_estado.get())
+
+    def test_o_nome_da_chave_e_o_mesmo_na_barra_no_ajuste_e_na_linha(self):
+        """Um nome so para a chave: o que o lojista ve e o que a saude cita."""
+        self.gravar_e_ler(enabled=True, transports={"PDV": EmailBridgeDriver.name, "HUB": MEIO_CELULAR})
+        esperado = "Autoriza e-mail quando o celular nao responder no Wi-Fi da loja"
+        self.assertEqual(esperado, EmailBridgeDriver.ROTULO_DA_CHAVE_FORA_DO_ALCANCE)
+        self.assertEqual(esperado, self.app.msg_alcance_check.cget("text"))
+        rotulos = {
+            chave: rotulo
+            for chave, rotulo, _tipo, _padrao in app_module._campos_dos_canais()[app_module.CANAL_EMAIL]
+        }
+        self.assertEqual(esperado, rotulos["fora_do_alcance"])
+        estado = self.app.msg_alcance_estado.get()
+        self.assertIn("escolheu a caixa de e-mail e esta parado", estado)
+        self.assertIn(f"Ligue a chave '{esperado}' para o e-mail sair", estado)
+
+    def test_a_chave_desligada_com_celular_diz_como_liberar_a_reserva(self):
+        self.gravar_e_ler(enabled=True, transports={"PDV": MEIO_CELULAR})
+        estado = self.app.msg_alcance_estado.get()
+        self.assertIn("usa apenas o Wi-Fi da loja", estado)
+        self.assertIn(
+            "Ligue a chave 'Autoriza e-mail quando o celular nao responder no Wi-Fi da loja' "
+            "para liberar a reserva",
+            estado,
+        )
 
     def test_a_chave_autoriza_email_de_reserva_mas_wifi_continua_prioritario(self):
         self.gravar_e_ler(
@@ -2352,7 +2499,14 @@ class DimensaoDeTelaTests(unittest.TestCase):
         (300, 200),
         (0, 0),
     )
-    PEDIDOS = ((580, 740, (540, 620)), (560, 660, None), (580, 620, None), (640, 420, (520, 320)))
+    PEDIDOS = (
+        (580, 740, (540, 620)),
+        (560, 660, None),
+        (580, 620, None),
+        (640, 420, (520, 320)),
+        (900, 760, (720, 620)),
+        (960, 760, (760, 560)),
+    )
 
     def test_a_janela_cabe_na_tela_e_o_piso_nunca_passa_dela(self):
         for largura, altura, piso in self.PEDIDOS:
@@ -2371,7 +2525,7 @@ class DimensaoDeTelaTests(unittest.TestCase):
                         self.assertLessEqual(escolhida_a, tela_a, "a janela cabe na altura da tela")
                     else:
                         self.assertEqual((largura, altura), (escolhida, escolhida_a), "tela sem medida: como era")
-                    if tela_l - 40 >= largura and tela_a - 60 >= altura:
+                    if tela_l - 40 >= largura and tela_a - 120 >= altura:
                         self.assertEqual((largura, altura), (escolhida, escolhida_a), "tela grande nao e cortada")
                     janela.geometry.assert_called_once_with(f"{escolhida}x{escolhida_a}")
                     self.assertEqual(2, len(janela.minsize.call_args[0]), "o piso e largura e altura")
@@ -2385,6 +2539,94 @@ class DimensaoDeTelaTests(unittest.TestCase):
         escolhida, escolhida_a = app_module._dimensao_de_tela(janela, 580, 620)
         self.assertEqual((580, 620), (escolhida, escolhida_a), "sem medida vale o tamanho de sempre")
         janela.geometry.assert_called_once_with("580x620")
+
+
+class ControlesDeJanelaTests(PainelBase):
+    """Os controles de janela tem de ser os mesmos no Windows e no Linux.
+
+    O que aqui se amarra: cada botao da barra existe com o rotulo certo, recolher
+    minimiza de verdade (sem sair da barra de tarefas), maximizar/restaurar guarda
+    a geometria anterior e o rotulo acompanha, ha plano B quando o gerenciador de
+    janelas do Linux nao conhece "zoomed", e a janela filha nao nasce fora da tela.
+    """
+
+    def test_a_barra_traz_recolher_maximizar_ocultar_e_sair(self):
+        self.assertEqual("Recolher", self.app.min_button.cget("text"))
+        self.assertEqual("Maximizar", self.app.max_button.cget("text"))
+        self.assertEqual("Ocultar", self.app.hide_button.cget("text"))
+        self.assertEqual("Sair", self.app.quit_button.cget("text"))
+
+    def test_recolher_minimiza_sem_sumir_da_barra_de_tarefas(self):
+        with mock.patch.object(self.root, "iconify") as minimizar:
+            self.app._recolher_janela()
+        minimizar.assert_called_once_with()
+        self.assertFalse(self.app._panel_visible)
+        self.assertFalse(FakeOverlay.instances[0].panel_visible)
+
+    def test_maximizar_e_restaurar_guardam_a_geometria_e_o_rotulo(self):
+        estado = {"valor": "normal"}
+
+        def state(*args):
+            if args:
+                estado["valor"] = args[0]
+                return None
+            return estado["valor"]
+
+        with mock.patch.object(self.root, "state", side_effect=state), mock.patch.object(
+            self.root, "geometry", side_effect=lambda *args: "" if args else "900x700+10+10"
+        ) as geometria:
+            self.app._maximizar_janela()
+            self.assertEqual("zoomed", estado["valor"])
+            self.assertEqual("Restaurar", self.app.max_button.cget("text"))
+            self.app._alternar_maximizacao()
+        self.assertEqual("normal", estado["valor"])
+        self.assertEqual("Maximizar", self.app.max_button.cget("text"))
+        geometria.assert_any_call("900x700+10+10")
+
+    def test_maximizar_tem_plano_b_quando_o_sistema_nao_conhece_zoomed(self):
+        with mock.patch.object(self.root, "state", side_effect=tk.TclError("sem wm")), mock.patch.object(
+            self.root, "attributes"
+        ) as atributos, mock.patch.object(self.root, "geometry"):
+            self.app._maximizar_janela()
+        atributos.assert_any_call("-zoomed", True)
+
+    def test_a_janela_principal_organiza_operacao_e_ajustes(self):
+        abas = [
+            self.app._notebook.tab(indice, "text")
+            for indice in range(self.app._notebook.index("end"))
+        ]
+        self.assertEqual(["Operacao", "Ajustes"], abas)
+        self.assertIs(self.app.update_frame.master, self.app._aba_ajustes)
+        self.assertEqual("", self.app.update_frame.winfo_manager(), "o aviso nasce fora da tela")
+        self.assertTrue(self.app._aba_operacao.winfo_children(), "a aba de operacao tem conteudo")
+
+    def test_a_janela_do_celular_usa_duas_colunas_em_tela_larga(self):
+        janela = tk.Toplevel(self.root)
+        self.app._build_sms_window(janela, 900)
+        self.assertTrue(self.app._sms_duas_colunas)
+        self.assertEqual(0, int(self.app.sms_teste_frame.grid_info()["column"]))
+        self.assertEqual(1, int(self.app.sms_api_frame.grid_info()["column"]))
+        janela.destroy()
+
+    def test_a_janela_do_celular_empilha_numa_coluna_quando_e_estreita(self):
+        janela = tk.Toplevel(self.root)
+        self.app._build_sms_window(janela)
+        self.assertFalse(self.app._sms_duas_colunas)
+        self.assertEqual(0, int(self.app.sms_api_frame.grid_info()["column"]))
+        self.assertEqual(3, int(self.app.sms_api_frame.grid_info()["row"]))
+        janela.destroy()
+
+    def test_a_janela_filha_nunca_nasce_fora_da_tela(self):
+        janela = mock.Mock()
+        janela.winfo_reqwidth.return_value = 600
+        janela.winfo_reqheight.return_value = 500
+        janela.winfo_screenwidth.return_value = 800
+        janela.winfo_screenheight.return_value = 600
+        with mock.patch.object(self.root, "winfo_rootx", return_value=700), mock.patch.object(
+            self.root, "winfo_rooty", return_value=500
+        ):
+            self.app._posicionar_janela_filha(janela, 120, 80)
+        janela.geometry.assert_called_once_with("+200+100")
 
 
 class JanelasTests(PainelBase):
@@ -2453,6 +2695,19 @@ class JanelasTests(PainelBase):
         self.assertEqual(1, len(janela.winfo_children()), "a moldura velha nao ficou atras")
         self.assertIn("LAUDA", self.app._acesso_linhas)
 
+    def test_o_painel_do_celular_explica_a_dependencia_do_gasparzinho(self):
+        """A tela do celular nao promete envio sem o Gasparzinho pareado."""
+        if not app_module.MESSAGING_AVAILABLE:
+            self.skipTest("a barra de mensagens nao esta disponivel neste computador")
+        self.app.open_sms_panel()
+        self.pump()
+        for termo in ("protetor de tela", "Gasparzinho", "pareie", "ainda nao participam", "CSO", "Ink Agenda"):
+            self.assertIn(termo, self.app.sms_cta_var.get())
+        for termo in ("Gasparzinho", "instalado", "pareado", "ainda nao participam", "CSO", "Ink Agenda"):
+            self.assertIn(termo, self.app.msg_dependencia_var.get())
+        self.assertEqual("Parear Gasparzinho", self.app.sms_parear_button.cget("text"))
+        self.app._close_sms_window()
+
     def _conferer_corpo_rolavel(self, window):
         cascas = [filho for filho in window.winfo_children() if isinstance(filho, ttk.Frame)]
         self.assertEqual(1, len(cascas), "uma casca por janela")
@@ -2484,7 +2739,7 @@ class JanelasTests(PainelBase):
         janelas = [(self.abrir_acesso(), 580, 620)]
         self.app.open_sms_panel()
         self.pump()
-        janelas.append((self.app._sms_window, 580, 740))
+        janelas.append((self.app._sms_window, 900, 760))
         for janela, largura, altura in janelas:
             with self.subTest(janela=janela.title()):
                 piso_l, piso_a = janela.minsize()

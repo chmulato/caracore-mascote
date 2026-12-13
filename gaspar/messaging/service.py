@@ -18,7 +18,7 @@ from .config import MessagingConfig, load_config
 from .credentials import Credential, CredentialVault
 from .dispatcher import Dispatcher
 from .local_api import MessagingApi
-from .model import ORIGENS_CONHECIDAS
+from .model import ORIGENS_CONHECIDAS, origem_somente_leitura
 from .store import MessageStore
 from .transports import TransportRegistry, UnknownTransport
 from .transports.factory import montar_registry
@@ -152,13 +152,24 @@ class MessagingService:
         A lista e o que a barra tem de verdade: os produtos conhecidos, quem tem
         meio escolhido no arquivo e quem ja tem motorista ligado. Um codigo novo
         se liga sem esperar versao nova, e um meio tirado do arquivo se desliga
-        na passada seguinte.
+        na passada seguinte. Frente somente leitura fica sempre desligada, mesmo
+        que o arquivo traga um meio gravado por uma versao anterior.
         """
         resultado: dict[str, str] = {}
         origens = sorted(
             set(ORIGENS_CONHECIDAS) | set(self.config.transports) | set(self.registry.bindings())
         )
         for origem in origens:
+            if origem_somente_leitura(origem):
+                # Frente futura: o nome e o contrato ficam, mas nada sai por ela.
+                self.registry.unbind(origem)
+                resultado[origem] = ""
+                if self.config.transport_for(origem):
+                    self._log(
+                        f"{origem} esta em somente leitura nesta versao: "
+                        "o meio gravado no arquivo nao e ligado"
+                    )
+                continue
             nome = self.config.transport_for(origem)
             if not nome:
                 self.registry.unbind(origem)

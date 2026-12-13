@@ -105,6 +105,16 @@ class ReservaDoCelularTests(unittest.TestCase):
         self.assertEqual((), origens_com_celular(SimpleNamespace(transports="torto")))
         self.assertEqual((), origens_com_celular(SimpleNamespace()))
 
+    def test_frente_somente_leitura_nao_tira_o_celular_da_ponte_1_7(self):
+        config = self.config(
+            PDV=NOME_MEIO_CELULAR, INK=NOME_MEIO_CELULAR, CSO=NOME_MEIO_CELULAR
+        )
+        self.assertEqual(("PDV",), origens_com_celular(config))
+        motivo = motivo_celular_reservado(config)
+        self.assertIn("PDV", motivo)
+        self.assertNotIn("INK", motivo)
+        self.assertNotIn("CSO", motivo)
+
     def test_a_consulta_nao_escreve_nem_mexe_em_nada(self):
         config = self.config(PDV=NOME_MEIO_CELULAR)
         antes = (config.enabled, dict(config.transports), dict(config.transport_settings))

@@ -47,6 +47,7 @@ CONTEUDO = "Retire sua encomenda na loja"
 CHAVE_PDV = base64.b64encode(b"p" * 32).decode("ascii")
 CHAVE_HUB = base64.b64encode(b"h" * 32).decode("ascii")
 CHAVE_ALHEIA = base64.b64encode(b"x" * 32).decode("ascii")
+CHAVE_DESCONHECIDA = base64.b64encode(b"z" * 32).decode("ascii")
 
 
 def blob(corpo: dict, segredo: str = CHAVE_PDV) -> str:
@@ -187,6 +188,31 @@ class ComprovanteNaFilaTeste(unittest.TestCase):
 
     def test_recibo_de_celular_que_nao_pareou_devolve_false(self):
         self.assertFalse(self.registrar(blob({"id": "m-1", "status": "delivered"}, CHAVE_ALHEIA)))
+
+    def test_so_segredo_por_origem_deixa_pendente_o_recibo_da_chave_comum(self):
+        """Sem a chave comum guardada, o comprovante selado por ela nao abre e nada muda.
+
+        O aplicativo do celular sela a volta com a chave comum. Quem tem apenas os
+        segredos por origem (PDV/Hub) nao consegue abrir esse recibo: o pedido fica
+        como estava, sem estouro, ate o segredo comum ser preenchido na janela.
+        """
+        apenas_por_origem = AndroidLanTransportDriver(
+            LanSettings(
+                ligada=True,
+                segredo="",
+                segredos_por_origem={"HUB": CHAVE_HUB},
+                host="127.0.0.1",
+                descobrir=False,
+            )
+        )
+        registro = TransportRegistry()
+        registro.register(apenas_por_origem)
+        message = self.guardar()
+        self.store.mark(message.id, STATUS_ENVIADO, origem="PDV")
+        corpo = blob({"id": message.id, "status": "delivered"}, CHAVE_DESCONHECIDA)
+        self.assertFalse(self.registrar(corpo, registro))
+        self.assertEqual(STATUS_ENVIADO, self.store.get("PDV", message.id).status)
+        self.assertEqual("", apenas_por_origem.comprovante_de(message.id))
 
     def test_um_estado_inventado_nao_escreve_na_fila(self):
         """O recibo e nosso, mas nao afirma nada dos tres estados: a fila nao se move."""
@@ -395,6 +421,82 @@ class ServicoRegistraComprovanteTeste(unittest.TestCase):
             )
         )
         self.assertEqual(self.service.store.get("HUB", mensagem.id).status, STATUS_ENTREGUE)
+
+
+class ReciboPelaChaveComumTeste(unittest.TestCase):
+    """O app devolve o recibo pela chave unica do aparelho, mesmo quando cada
+    origem tem a sua: o pareamento por produto mora na ida, nao na volta."""
+
+    def setUp(self):
+        casa = tempfile.TemporaryDirectory()
+        self.addCleanup(casa.cleanup)
+        self.base = Path(casa.name)
+        self.sms_config = SmsConfig(
+            api_token="token-da-porta", shared_secret_b64=CHAVE_ALHEIA, require_signed_requests=False
+        )
+        self.ponte = PonteFalsa()
+        self.motorista = AndroidLanTransportDriver(
+            LanSettings(
+                ligada=True,
+                segredo=CHAVE_PDV,
+                segredos_por_origem={"PDV": CHAVE_HUB},
+                host="127.0.0.1",
+                descobrir=False,
+            )
+        )
+        registry = TransportRegistry()
+        registry.register(self.motorista)
+        self.service = MessagingService(
+            MessagingConfig(enabled=True, port=0), home=self.base, registry=registry
+        )
+        self.addCleanup(self.service.close)
+        self.server = SmsHttpServer(
+            self.ponte,
+            self.sms_config,
+            host="127.0.0.1",
+            port=0,
+            on_receipt=self.service.registrar_comprovante,
+        )
+        self.server.start()
+        self.addCleanup(self.server.stop)
+
+    def post(self, blob_: str) -> tuple[int, dict]:
+        corpo = json.dumps({"blob": blob_}, ensure_ascii=False).encode("utf-8")
+        conn = HTTPConnection("127.0.0.1", self.server.port, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request(
+            "POST",
+            "/api/mobile/receipt",
+            body=corpo,
+            headers={"Content-Type": "application/json"},
+        )
+        resposta = conn.getresponse()
+        bruto = resposta.read()
+        return resposta.status, json.loads(bruto.decode("utf-8")) if bruto else {}
+
+    def pedido_na_fila(self, externo: str, status: str = STATUS_ENVIADO):
+        mensagem, _ = self.service.store.enqueue(
+            origem="PDV", external_id=externo, recipient=NUMERO, text=CONTEUDO, idempotency_key=""
+        )
+        self.service.store.mark(mensagem.id, status, origem="PDV")
+        return mensagem
+
+    def test_o_recibo_cifrado_com_a_chave_comum_abre_com_pareamento_por_origem(self):
+        mensagem = self.pedido_na_fila("venda-comum")
+        # O SmsReceiptSender usa sempre a chave unica do aparelho
+        # (getGatewaySharedSecret), nao a credencial que a origem tem por produto.
+        code, resposta = self.post(blob({"id": mensagem.id, "status": "delivered"}, CHAVE_PDV))
+        self.assertEqual(code, 202)
+        self.assertEqual(resposta.get("destino"), "barra de mensagens 2.0")
+        self.assertEqual(self.service.store.get("PDV", mensagem.id).status, STATUS_ENTREGUE)
+        self.assertEqual(self.ponte.aplicados, [])
+
+        # Controle: um blob que nenhuma chave da loja abre nao entra e nao move a fila.
+        outra = self.pedido_na_fila("venda-intrusa")
+        code, resposta = self.post(blob({"id": outra.id, "status": "delivered"}, CHAVE_DESCONHECIDA))
+        self.assertEqual(code, 400)
+        self.assertEqual(resposta.get("error"), "recibo invalido")
+        self.assertEqual(self.service.store.get("PDV", outra.id).status, STATUS_ENVIADO)
 
 
 if __name__ == "__main__":

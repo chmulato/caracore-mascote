@@ -250,6 +250,20 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         self.assertEqual("loja@caracore.com.br", relido.settings_for(NOME_EMAIL)["user"])
         self.assertEqual((NOME_ANDROID_LAN, NOME_EMAIL), relido.meios_citados)
 
+    def test_meio_citado_so_por_frente_somente_leitura_nao_e_montado(self):
+        """INK e CSO ficam na base, mas nao levantam motorista nesta versao."""
+        config = MessagingConfig(
+            enabled=True,
+            transports={"PDV": NOME_ANDROID_LAN, "INK": NOME_EMAIL, "CSO": NOME_EMAIL},
+            transport_settings={NOME_ANDROID_LAN: {"ligada": True}},
+        )
+        self.assertEqual((NOME_ANDROID_LAN,), config.meios_citados)
+        registry = TransportRegistry()
+        self.assertEqual(
+            [NOME_ANDROID_LAN], montar_registry(registry, config, vault=self.vault, home=self.home)
+        )
+        self.assertIsNone(registry.driver_named(NOME_EMAIL))
+
     def test_duas_origens_no_mesmo_motorista_compartilham_uma_soa_caixa(self):
         """Um bloco por nome e o desenho que impede dois cursores sobre a mesma caixa.
 

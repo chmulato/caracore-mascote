@@ -510,7 +510,8 @@ class ForaDeAlcanceTeste(PonteDeEmail):
     def test_o_motivo_na_tela_cita_a_chave_e_nao_cita_segredo(self):
         motorista = self.motorista(self.ajustes(fora_do_alcance=False))
         saude = motorista.health()
-        self.assertIn("Liga fora de alcance", saude.reason)
+        self.assertIn("Autoriza e-mail quando o celular nao responder no Wi-Fi da loja", saude.reason)
+        self.assertNotIn("Liga fora de alcance", saude.reason, "o motivo cita o nome que o lojista ve")
         for segredo in (SENHA, CHAVE):
             self.assertNotIn(segredo, saude.reason)
             self.assertNotIn(segredo, str(motorista.describe()))
