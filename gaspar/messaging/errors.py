@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Erros do contrato de mensageria.
 
 Os nomes sao genericos de proposito: quem chama a API local recebe um codigo,

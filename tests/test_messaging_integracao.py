@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """O contrato local visto por quem pede: o PDV na frente do caixa e o Hub no deposito.
 
 Estes casos nao medem o motorista nem a fila por dentro. Medem as quatro promessas

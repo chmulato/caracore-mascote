@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Compila o Gaspar e o BlackBox para Windows e gera o instalador Inno Setup.
 
 Uso:

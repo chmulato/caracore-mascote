@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Interface unica dos meios de envio (padrao Strategy).
 
 O nucleo da fila nao conhece celular, modem nem caixa postal: conhece apenas este

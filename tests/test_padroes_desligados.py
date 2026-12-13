@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Trava os padroes desligados por privacidade e seguranca do Gaspar.
 
 Cada assercao aqui e uma decisao de produto, nao um espelho do codigo: o

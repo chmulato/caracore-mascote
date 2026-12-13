@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Retrocompatibilidade: o app 1.74 continua falando com a ponte e com a barra 2.0.
 
 O celular de mentira aqui e o aplicativo antigo: guarda **uma** chave para a loja

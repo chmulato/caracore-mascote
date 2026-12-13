@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Gaspar BlackBox - interface para bloqueio de telemetria no arquivo hosts."""
 
 from __future__ import annotations

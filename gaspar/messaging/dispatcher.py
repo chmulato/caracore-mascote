@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Motor que tira o pedido da fila e entrega ao motorista escolhido.
 
 Aqui mora a unica chance automatica de reenvio. Ela so existe enquanto o meio

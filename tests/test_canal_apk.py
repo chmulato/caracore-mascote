@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes do APK Android anunciado pelo canal de atualizacao do Gaspar."""
 
 from __future__ import annotations

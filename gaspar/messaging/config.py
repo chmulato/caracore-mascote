@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Configuracao da barra de mensagens do Gaspar 2.0.
 
 Tudo comeca desligado. Enquanto ``enabled`` for falso, nenhuma porta abre,

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Criptografia AES-256-GCM compativel com o aplicativo Android."""
 
 from __future__ import annotations

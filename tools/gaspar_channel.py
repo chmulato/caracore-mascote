@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Ferramenta local do canal de atualizacao do Gaspar.
 
 Roda no computador do responsavel, com a chave privada Ed25519 no HD removivel

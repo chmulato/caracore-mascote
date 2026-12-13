@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes da ponte local de SMS (sem rede externa e sem dados reais)."""
 
 from __future__ import annotations

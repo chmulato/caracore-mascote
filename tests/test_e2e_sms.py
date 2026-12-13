@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Ponta a ponta do SMS: PDV assina, servidor aceita, fila entrega ao celular e recibo volta.
 
 Tudo em processos locais: HTTP real, TCP real e criptografia real; o celular e um

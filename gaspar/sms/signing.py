@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Assinatura dos pedidos do PDV: HMAC-SHA256, relogio e nonce de uso unico.
 
 A chave da assinatura e o segredo da credencial da origem, em UTF-8 - nao o

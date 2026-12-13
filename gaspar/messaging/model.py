@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Modelos e validacoes do contrato de mensageria.
 
 O texto fica em portugues porque e o que o lojista ve na tela. Os campos de

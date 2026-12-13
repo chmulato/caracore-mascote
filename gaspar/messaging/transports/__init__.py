@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Motoristas de envio disponiveis e escolha por origem.
 
 Cada origem (PDV ou Hub) aponta para um motorista na configuracao. Um motorista

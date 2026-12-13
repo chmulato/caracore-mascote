@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Fachada da barra de mensagens: cifra, fila, credenciais, meios e contrato local.
 
 Quem liga o produto so precisa de ``MessagingService.from_config()`` e

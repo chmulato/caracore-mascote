@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Ciclo completo do canal: manifesto assinado, download conferido e entrega ao instalador."""
 
 from __future__ import annotations

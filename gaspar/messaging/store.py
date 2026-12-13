@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Fila SQLite do Gaspar 2.0: a unica dona do estado de cada pedido.
 
 Regras que fazem o isolamento entre PDV e Hub funcionar:

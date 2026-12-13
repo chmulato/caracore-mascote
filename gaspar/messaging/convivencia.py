@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Quem fala com o celular quando os dois motores estao na mesma casa.
 
 O canal do celular pareado pelo Wi-Fi e um so: a porta TCP 49998, que o aplicativo

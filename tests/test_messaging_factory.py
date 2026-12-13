@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Testes da fabrica de motoristas e dos ajustes que moram no ``messaging.json``.
 
 A Onda B6-A e a primeira vez em que o produto monta um motorista a partir do

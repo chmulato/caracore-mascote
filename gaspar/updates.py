@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+
 """Canal de atualizacao do Gaspar.
 
 O canal publica um unico arquivo assinado (``latest.json``) com o manifesto da
