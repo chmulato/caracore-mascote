@@ -8,6 +8,10 @@ garante que nada saiu (``recusado``/``indisponivel``). Depois que o pedido passo
 da mao ao meio fisico - ou o meio nao soube dizer - o pedido vira ``incerto`` e
 espera conferencia humana: reenviar sozinho duplica a mensagem e a cobranca da
 operadora, e trocar de meio sozinho pode mandar duas vezes.
+
+Quando o celular nao esta na rede local, o pedido seguranca o e-mail de reserva
+se ele estiver ligado e completo. E o unico desvio de meio, e ele so acontece
+antes de qualquer entrega.
 """
 
 from __future__ import annotations
@@ -20,7 +24,6 @@ from .model import (
     STATUS_FILA,
     STATUS_INCERTO,
     Message,
-    MessageBrief,
 )
 from .transport import (
     OUTCOME_ACCEPTED,
@@ -28,7 +31,6 @@ from .transport import (
     OUTCOME_UNAVAILABLE,
     OUTCOME_UNKNOWN,
     Health,
-    InboundReply,
     SubmitResult,
 )
 from .transports import TransportRegistry
@@ -40,14 +42,10 @@ MOTIVO_RECUSA = "o meio recusou o pedido"
 MOTIVO_DUVIDA = "o meio nao soube confirmar"
 MOTIVO_DESCONHECIDO = "o meio devolveu um resultado que nao existe"
 MOTIVO_EXCECAO = "falha ao entregar ao meio"
-MOTIVO_RESPOSTA = "resposta do cliente"
-
-_EVENTO_ENVIO = "mensageria_envio"
-_EVENTO_RESPOSTA = "mensageria_resposta"
 
 
 class Dispatcher:
-    """Rodada justa: um pedido por origem cada vez, com o resultado do meio registrado."""
+    """Rodada justa: um pedido por cliente cada vez, com o resultado do meio registrado."""
 
     def __init__(
         self,
@@ -55,13 +53,11 @@ class Dispatcher:
         registry: TransportRegistry,
         *,
         max_attempts: int = 2,
-        audit=None,
         on_log=None,
     ):
         self.store = store
         self.registry = registry
         self.max_attempts = max(1, int(max_attempts))
-        self.audit = audit
         self.on_log = on_log
         self._cursor = 0
         self._lock = threading.Lock()
@@ -69,32 +65,32 @@ class Dispatcher:
     # ---------------------------------------------------------------- enviar
 
     def run_once(self) -> int:
-        """Tenta um pedido de cada origem com fila, alternando quem comeca. Devolve quantos tratou.
+        """Tenta um pedido de cada cliente com fila, alternando quem comeca. Devolve quantos tratou.
 
-        A lista vem do banco, nao do codigo: produto que chegou pelo arquivo entra na
-        ronda na passada seguinte, e origem sem pedido esperando nao gasta checagem de
+        A lista vem do banco, nao do codigo: aplicacao que chegou pela porta entra na
+        ronda na passada seguinte, e cliente sem pedido esperando nao gasta checagem de
         meio. O cursor roda sobre o tamanho da lista do momento.
         """
-        com_fila = list(self.store.origens_pendentes())
+        com_fila = list(self.store.clientes_pendentes())
         if not com_fila:
             return 0
         with self._lock:
             start = self._cursor % len(com_fila)
             self._cursor += 1
         handled = 0
-        for origem in com_fila[start:] + com_fila[:start]:
+        for cliente in com_fila[start:] + com_fila[:start]:
             try:
-                if self._pump(origem):
+                if self._pump(cliente):
                     handled += 1
             except Exception as exc:  # a fila nao pode parar por causa de um pedido
-                self._log(f"rodada da origem {origem} interrompida: {str(exc)[:120]}")
+                self._log(f"rodada do cliente {cliente} interrompida: {str(exc)[:120]}")
         return handled
 
-    def _pump(self, origem: str) -> bool:
-        driver = self.registry.driver_for(origem)
+    def _pump(self, cliente: str) -> bool:
+        driver = self.registry.driver_for(cliente)
         if driver is None:
             return False
-        message = self.store.claim_next(origem)
+        message = self.store.claim_next(cliente)
         if message is None:
             return False
         health = self._health_of(driver)
@@ -133,13 +129,7 @@ class Dispatcher:
         driver = self.registry.driver_named(EmailBridgeDriver.name)
         if not isinstance(driver, EmailBridgeDriver):
             return None
-        settings = driver.settings
-        if not (
-            settings.enabled
-            and settings.fora_do_alcance
-            and settings.protocolo_de_leitura
-            and self._health_of(driver).available
-        ):
+        if not (driver.ligada and self._health_of(driver).available):
             return None
         return driver
 
@@ -150,7 +140,7 @@ class Dispatcher:
             return Health(False, MOTIVO_EXCECAO, str(exc)[:200])
 
     def _apply(self, message: Message, transport: str, result: SubmitResult) -> None:
-        driver = self.registry.driver_named(transport) or self.registry.driver_for(message.origem)
+        driver = self.registry.driver_named(transport) or self.registry.driver_for(message.cliente)
         device = str(getattr(driver, "device_id", "") or "")
         reason = str(result.reason or "")[:200]
         reference = str(result.reference or "")[:64]
@@ -179,19 +169,11 @@ class Dispatcher:
         self.store.mark(
             message.id,
             status,
-            origem=message.origem,
+            cliente=message.cliente,
             motivo=motivo,
             transport=transport,
             device_id=device_id,
             reference=reference,
-        )
-        self._record(
-            _EVENTO_ENVIO,
-            id=message.id,
-            origem=message.origem,
-            status=status,
-            motivo=motivo,
-            tentativa=message.attempts,
         )
 
     def _retry_or_fail(
@@ -210,80 +192,18 @@ class Dispatcher:
         self._set(message, STATUS_FALHOU, motivo, transport, "", reference)
         self._log(f"pedido {message.id} falhou depois de {message.attempts} tentativas")
 
-    # -------------------------------------------------------------- receber
-
-    def drain_inbound(self) -> int:
-        """Puxa o que chegou pelo meio fisico e so entrega a quem tem prova do dono."""
-        fresh = 0
-        for driver in self.registry.drivers():
-            if not driver.supports_reception:
-                continue
-            try:
-                replies = driver.poll_inbound() or []
-            except Exception as exc:
-                self._log(f"falha ao ler respostas de {driver.name}: {str(exc)[:120]}")
-                continue
-            for reply in replies:
-                if not isinstance(reply, InboundReply):  # pragma: no cover - motorista fora do contrato
-                    continue
-                inbound, created = self.store.record_inbound(reply, transport=driver.name)
-                if not created:
-                    continue
-                fresh += 1
-                target = self._attribute(driver, reply, inbound.sender_tag)
-                if target is None:
-                    self._log(f"resposta {inbound.id} sem dono provado: fica por identificar")
-                    continue
-                self.store.route_inbound(inbound.id, target.origem, target.id, motivo=MOTIVO_RESPOSTA)
-                self._record(
-                    _EVENTO_RESPOSTA,
-                    id=target.id,
-                    origem=target.origem,
-                    status=target.status,
-                    motivo=MOTIVO_RESPOSTA,
-                    tentativa=0,
-                )
-        return fresh
-
-    def _attribute(self, driver, reply: InboundReply, sender_tag: str) -> MessageBrief | None:
-        """Um candidato e o dono natural; mais de um so com prova dada pelo proprio meio."""
-        candidates = self.store.candidates(sender_tag)
-        if not candidates:
-            return None
-        if len(candidates) == 1:
-            return candidates[0]
-        try:
-            proven = driver.correlate(reply, candidates)
-        except Exception:
-            return None
-        if proven is None:
-            return None
-        for candidate in candidates:
-            if candidate.id == proven.id and candidate.origem == proven.origem:
-                return candidate
-        return None
-
     # --------------------------------------------------------------- ronda
 
     def run_forever(self, stop: threading.Event, *, interval: float = 2.0) -> None:
-        """Laco do servico: envia, recebe e dorme ate mandarem parar."""
+        """Laco do servico: envia e dorme ate mandarem parar."""
         while not stop.is_set():
             try:
                 self.run_once()
-                self.drain_inbound()
             except Exception as exc:  # pragma: no cover - protecao do laco
                 self._log(f"ronda da fila interrompida: {str(exc)[:120]}")
             stop.wait(max(0.2, float(interval)))
 
     # --------------------------------------------------------------- apoio
-
-    def _record(self, event: str, **fields) -> None:
-        if self.audit is None:
-            return
-        try:
-            self.audit.record(event, **fields)
-        except Exception:
-            pass
 
     def _log(self, message: str) -> None:
         if self.on_log is None:

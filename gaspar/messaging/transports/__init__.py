@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
-"""Motoristas de envio disponiveis e escolha por origem.
+"""Motoristas de envio disponiveis e escolha por cliente.
 
-Cada origem (PDV ou Hub) aponta para um motorista na configuracao. Um motorista
-pode atender as duas origens ao mesmo tempo - por exemplo, o mesmo modem USB -
-mas as filas, as cotas e as credenciais continuam separadas.
+Cada cliente aponta para um motorista na configuracao. Um motorista pode atender
+varios clientes ao mesmo tempo, mas as filas, as cotas e as credenciais
+continuam separadas.
 """
 
 from __future__ import annotations
 
-from gaspar.messaging.model import ORIGENS_CONHECIDAS, validar_origem
+from gaspar.messaging.model import validar_cliente
 from gaspar.messaging.transport import Health, SmsTransportDriver
 
 from ..errors import MessagingError
@@ -33,28 +33,28 @@ class TransportRegistry:
             raise MessagingError("motorista sem nome")
         self._drivers[name] = driver
 
-    def bind(self, origem: str, transport: str) -> None:
-        """Liga uma origem a um motorista. Vacuo desliga a origem."""
-        origin = validar_origem(origem)
-        name = str(transport or "").strip()
-        if not name:
-            self._by_origin.pop(origin, None)
+    def bind(self, cliente: str, transport: str) -> None:
+        """Liga um cliente a um motorista. Vacuo desliga o cliente."""
+        name = validar_cliente(cliente)
+        chosen = str(transport or "").strip()
+        if not chosen:
+            self._by_origin.pop(name, None)
             return
-        if name not in self._drivers:
-            raise UnknownTransport(f"motorista desconhecido: {name}")
-        self._by_origin[origin] = name
+        if chosen not in self._drivers:
+            raise UnknownTransport(f"motorista desconhecido: {chosen}")
+        self._by_origin[name] = chosen
 
-    def unbind(self, origem: str) -> None:
-        self._by_origin.pop(validar_origem(origem), None)
+    def unbind(self, cliente: str) -> None:
+        self._by_origin.pop(validar_cliente(cliente), None)
 
-    def driver_for(self, origem: str) -> SmsTransportDriver | None:
-        name = self._by_origin.get(validar_origem(origem))
+    def driver_for(self, cliente: str) -> SmsTransportDriver | None:
+        name = self._by_origin.get(validar_cliente(cliente))
         if not name:
             return None
         return self._drivers.get(name)
 
     def driver_named(self, name: str) -> SmsTransportDriver | None:
-        """Localiza um motorista registrado sem mudar a escolha da origem."""
+        """Localiza um motorista registrado sem mudar a escolha do cliente."""
         return self._drivers.get(str(name or "").strip())
 
     def names(self) -> list[str]:
@@ -67,15 +67,15 @@ class TransportRegistry:
     def bindings(self) -> dict[str, str]:
         return dict(sorted(self._by_origin.items()))
 
-    def origins(self) -> tuple[str, ...]:
-        """As origens que a barra apresenta: as conhecidas mais quem tem meio escolha."""
-        return tuple(sorted(set(self._by_origin) | set(ORIGENS_CONHECIDAS)))
+    def clientes(self) -> tuple[str, ...]:
+        """Os clientes que a barra apresenta: quem tem credencial ou meio escolhido."""
+        return tuple(sorted(self._by_origin))
 
-    def health_for(self, origem: str) -> Health:
-        """Checagem de uma unica origem. Um produto nao mexe no meio do vizinho."""
-        driver = self.driver_for(origem)
+    def health_for(self, cliente: str) -> Health:
+        """Checagem de um unico cliente. Um programa nao mexe no meio do vizinho."""
+        driver = self.driver_for(cliente)
         if driver is None:
-            return Health(False, "nenhum meio ativo para esta origem")
+            return Health(False, "nenhum meio ativo para este cliente")
         return self._probe(driver)
 
     @staticmethod
@@ -86,20 +86,20 @@ class TransportRegistry:
             return Health(False, "falha ao checar o meio", str(exc)[:200])
 
     def health(self) -> dict[str, Health]:
-        """Checagem de cada origem ligada, uma vez por motorista repetido."""
+        """Checagem de cada cliente ligado, uma vez por motorista repetido."""
 
         result: dict[str, Health] = {}
         cache: dict[str, Health] = {}
-        for origem in self.origins():
-            driver = self.driver_for(origem)
+        for cliente in self.clientes():
+            driver = self.driver_for(cliente)
             if driver is None:
-                result[origem] = Health(False, "nenhum meio ativo para esta origem")
+                result[cliente] = Health(False, "nenhum meio ativo para este cliente")
                 continue
             cached = cache.get(driver.name)
             if cached is None:
                 cached = self._probe(driver)
                 cache[driver.name] = cached
-            result[origem] = cached
+            result[cliente] = cached
         return result
 
     def describe(self) -> dict[str, dict]:

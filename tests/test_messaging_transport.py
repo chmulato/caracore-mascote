@@ -4,8 +4,8 @@
 """Testes do contrato dos motoristas e do motor da fila.
 
 Nenhum deles mexe em celular, modem ou caixa postal: o motorista de referencia e
-um dos que estao no produto, e os outros tres sao improvisados aqui mesmo para
-provar as situacoes que a fila precisa tratar.
+um dos que estao no produto, e os outros sao improvisados aqui mesmo para provar
+as situacoes que a fila precisa tratar.
 """
 
 from __future__ import annotations
@@ -18,18 +18,15 @@ from pathlib import Path
 from gaspar.messaging.dispatcher import (
     MOTIVO_EXCECAO,
     MOTIVO_MEIO_OFF,
-    MOTIVO_RESPOSTA,
     Dispatcher,
 )
 from gaspar.messaging.errors import MessagingError
 from gaspar.messaging.model import (
-    STATUS_ENTREGUE,
     STATUS_ENVIADO,
     STATUS_FALHOU,
     STATUS_FILA,
     STATUS_INCERTO,
     Message,
-    MessageBrief,
 )
 from gaspar.messaging.store import MessageStore
 from gaspar.messaging.transport import (
@@ -38,7 +35,6 @@ from gaspar.messaging.transport import (
     OUTCOME_UNKNOWN,
     OUTCOME_UNAVAILABLE,
     Health,
-    InboundReply,
     SmsTransportDriver,
     SubmitResult,
     accepted,
@@ -53,6 +49,13 @@ from gaspar.messaging.transports.smtp_email import EmailBridgeDriver, EmailSetti
 from gaspar.messaging.vault import Vault
 
 NUMERO = "11988887777"
+
+
+def _pedido(identificador="m-1", cliente="PDV") -> Message:
+    return Message(
+        id=identificador, cliente=cliente, external_id="e", idempotency_key="k",
+        recipient=NUMERO, text="oi",
+    )
 
 
 class ContratoDoMotoristaTeste(unittest.TestCase):
@@ -71,15 +74,10 @@ class ContratoDoMotoristaTeste(unittest.TestCase):
                 return accepted()
 
         driver = Minimo()
-        self.assertEqual(driver.poll_inbound(), [])
-        self.assertIsNone(driver.correlate(InboundReply("d", NUMERO, "oi", time.time()), []))
-        self.assertIsNone(driver.resolve_uncertain(Message(id="1", origem="PDV", external_id="e",
-                                                          idempotency_key="k", recipient=NUMERO, text="oi")))
         self.assertIsNone(driver.shutdown())
-        self.assertFalse(driver.supports_reception)
         self.assertEqual(driver.describe()["nome"], "minimo")
 
-    def test_a_sonda_de_acesso_sem_prova_proprio_devolve_a_saude(self):
+    def test_a_sonda_de_acesso_sem_prova_propria_devolve_a_saude(self):
         """Um meio sem como conferir de fora nao inventa: o padrao e a configuracao.
 
         O contrario seria pior: para "provar" o acesso o painel acabaria mandando um
@@ -135,10 +133,7 @@ class MotoristaDeReferenciaTeste(unittest.TestCase):
         self.assertEqual(desligado.submitted, [])
 
     def test_guarda_o_que_recebeu(self):
-        message = Message(
-            id="m-1", origem="PDV", external_id="venda-1", idempotency_key="k",
-            recipient=NUMERO, text="oi",
-        )
+        message = _pedido()
         resultado = self.driver.submit(message)
         self.assertEqual(resultado.outcome, OUTCOME_ACCEPTED)
         self.assertEqual(self.driver.submitted, [message])
@@ -152,28 +147,12 @@ class MotoristaDeReferenciaTeste(unittest.TestCase):
         ):
             driver = LoopbackTransportDriver()
             driver.script(nome)
-            message = Message(
-                id=f"m-{nome}", origem="PDV", external_id="e", idempotency_key="k",
-                recipient=NUMERO, text="oi",
-            )
-            self.assertEqual(driver.submit(message).outcome, esperado)
+            self.assertEqual(driver.submit(_pedido(f"m-{nome}")).outcome, esperado)
 
     def test_meio_desligado_recusa_sem_gravar(self):
         driver = LoopbackTransportDriver(available=False)
-        message = Message(id="m", origem="PDV", external_id="e", idempotency_key="k",
-                          recipient=NUMERO, text="oi")
-        self.assertEqual(driver.submit(message).outcome, OUTCOME_UNAVAILABLE)
+        self.assertEqual(driver.submit(_pedido()).outcome, OUTCOME_UNAVAILABLE)
         self.assertEqual(driver.submitted, [])
-
-    def test_respostas_recebidas_sao_entregues_uma_unica_vez(self):
-        driver = LoopbackTransportDriver(device_id="dev-9")
-        driver.receive(NUMERO, "pode ser", reference="ref-1", when=123.0)
-        replies = driver.poll_inbound()
-        self.assertEqual(len(replies), 1)
-        self.assertEqual(replies[0].device_id, "dev-9")
-        self.assertEqual(replies[0].reference, "ref-1")
-        self.assertEqual(replies[0].received_at, 123.0)
-        self.assertEqual(driver.poll_inbound(), [])
 
 
 class RegistroTeste(unittest.TestCase):
@@ -194,12 +173,12 @@ class RegistroTeste(unittest.TestCase):
         with self.assertRaises(MessagingError):
             self.registry.register(SemNome())
 
-    def test_ligar_origem_a_meio_inexistente_da_erro(self):
+    def test_ligar_cliente_a_meio_inexistente_da_erro(self):
         with self.assertRaises(UnknownTransport):
             self.registry.bind("PDV", "nao-tem")
         self.assertEqual(self.registry.bindings(), {})
 
-    def test_ligar_desligar_e_descobrir_por_origem(self):
+    def test_ligar_desligar_e_descobrir_por_cliente(self):
         self.registry.register(self.loop)
         self.registry.bind("PDV", "loopback")
         self.assertIs(self.registry.driver_for("PDV"), self.loop)
@@ -210,9 +189,8 @@ class RegistroTeste(unittest.TestCase):
         self.assertIsNone(self.registry.driver_for("PDV"))
         self.registry.unbind("HUB")
 
-    def test_saude_de_origem_sem_meio_diz_o_motivo(self):
-        saude = self.registry.health()
-        self.assertFalse(saude["PDV"].available)
+    def test_saude_so_lista_cliente_com_meio_ligado(self):
+        self.assertEqual(self.registry.health(), {})
         self.registry.register(self.loop)
         self.registry.bind("PDV", "loopback")
         self.assertTrue(self.registry.health()["PDV"].available)
@@ -282,15 +260,15 @@ class FilaBaseTeste(unittest.TestCase):
             self.store, self.registry, max_attempts=2, on_log=self.eventos.append
         )
 
-    def pedir(self, origem="PDV", externo="venda-1", numero=NUMERO, chave=""):
+    def pedir(self, cliente="PDV", externo="venda-1", numero=NUMERO, chave=""):
         message, _ = self.store.enqueue(
-            origem=origem, external_id=externo, recipient=numero, text="oi", idempotency_key=chave
+            cliente=cliente, external_id=externo, recipient=numero, text="oi", idempotency_key=chave
         )
         return message
 
-    def usar_motorista(self, driver, origem="PDV"):
+    def usar_motorista(self, driver, cliente="PDV"):
         self.registry.register(driver)
-        self.registry.bind(origem, driver.name)
+        self.registry.bind(cliente, driver.name)
 
     def test_sem_meio_ligado_nada_sai_e_nada_se_perde(self):
         message = self.pedir()
@@ -305,8 +283,6 @@ class FilaBaseTeste(unittest.TestCase):
         self.assertEqual(atual.status, STATUS_ENVIADO)
         self.assertEqual(atual.transport, "loopback")
         self.assertEqual(len(self.loop.submitted), 1)
-        eventos = [evento.event for evento in self.store.events_since("PDV", 0)]
-        self.assertEqual(eventos, ["criada", "enviada"])
 
     def test_recusa_volta_para_a_fila_ate_acabar_a_tentativa(self):
         driver = LoopbackTransportDriver(outcomes=["recusado", "recusado"])
@@ -354,10 +330,6 @@ class FilaBaseTeste(unittest.TestCase):
             self.dispatcher.run_once()
         self.assertEqual(len(driver.submitted), 1)
         self.assertEqual(self.store.get("PDV", message.id).status, STATUS_INCERTO)
-        resolvido = self.store.resolve_uncertain(
-            message.id, STATUS_ENTREGUE, origem="PDV", motivo="visto no celular"
-        )
-        self.assertEqual(resolvido.status, STATUS_ENTREGUE)
 
     def test_excecao_no_meio_vira_duvida_e_o_motor_para_de_puxar(self):
         class Explode(LoopbackTransportDriver):
@@ -393,25 +365,25 @@ class FilaBaseTeste(unittest.TestCase):
         self.registry.register(driver)
         self.registry.bind("PDV", "loopback")
         self.registry.bind("HUB", "loopback")
-        self.pedir(origem="PDV", externo="p")
-        self.pedir(origem="HUB", externo="h")
+        self.pedir(cliente="PDV", externo="p")
+        self.pedir(cliente="HUB", externo="h")
         self.assertEqual(self.dispatcher.run_once(), 2)
         self.assertEqual(self.store.counts("PDV")[STATUS_ENVIADO], 1)
         self.assertEqual(self.store.counts("HUB")[STATUS_ENVIADO], 1)
 
     def test_uma_rodada_chega_na_origem_nova_da_familia(self):
-        # a ronda le a fila do banco: codigo que so existe no arquivo de origem
+        # a ronda le a fila do banco: codigo que so existe no arquivo de cliente
         # (INK, LAUDA) e bombeado na passada seguinte, sem tocar no codigo da casa
         driver = LoopbackTransportDriver()
         self.registry.register(driver)
-        for origem in ("PDV", "INK", "LAUDA"):
-            self.registry.bind(origem, "loopback")
-        self.pedir(origem="PDV", externo="p")
-        self.pedir(origem="INK", externo="i")
-        self.pedir(origem="LAUDA", externo="l")
+        for cliente in ("PDV", "INK", "LAUDA"):
+            self.registry.bind(cliente, "loopback")
+        self.pedir(cliente="PDV", externo="p")
+        self.pedir(cliente="INK", externo="i")
+        self.pedir(cliente="LAUDA", externo="l")
         self.assertEqual(self.dispatcher.run_once(), 3)
-        for origem in ("PDV", "INK", "LAUDA"):
-            self.assertEqual(self.store.counts(origem)[STATUS_ENVIADO], 1, origem)
+        for cliente in ("PDV", "INK", "LAUDA"):
+            self.assertEqual(self.store.counts(cliente)[STATUS_ENVIADO], 1, cliente)
         self.assertEqual(len(driver.submitted), 3)
 
     def test_pedido_nao_rouba_o_lugar_do_outro_na_fila(self):
@@ -440,7 +412,6 @@ class ChaveamentoWiFiEmailTests(FilaBaseTeste):
         email = EmailBridgeDriver(
             EmailSettings(
                 enabled=True,
-                fora_do_alcance=True,
                 user="loja@example.invalid",
                 password_sealed="selado",
                 bridge_key_sealed="selado",
@@ -528,129 +499,6 @@ class ChaveamentoWiFiEmailTests(FilaBaseTeste):
         self.assertEqual(2, len(wifi.submitted))
 
 
-class RespostasTeste(unittest.TestCase):
-    def setUp(self):
-        casa = tempfile.TemporaryDirectory()
-        self.addCleanup(casa.cleanup)
-        base = Path(casa.name)
-        self.vault = Vault.load_or_create(base / "vault.key")
-        self.store = MessageStore(base / "messaging.db", self.vault)
-        self.addCleanup(lambda: self.store.close())
-        self.registry = TransportRegistry()
-        self.loop = LoopbackTransportDriver()
-        self.registry.register(self.loop)
-        self.registry.bind("PDV", "loopback")
-        self.registry.bind("HUB", "loopback")
-        self.dispatcher = Dispatcher(self.store, self.registry)
-
-    def pedir_e_enviar(self, origem="PDV", externo="venda-1", numero=NUMERO):
-        message, _ = self.store.enqueue(
-            origem=origem, external_id=externo, recipient=numero, text="oi"
-        )
-        self.dispatcher.run_once()
-        return message
-
-    def test_resposta_unica_para_o_numero_volta_ao_dono(self):
-        message = self.pedir_e_enviar(origem="PDV", externo="pedido-3")
-        self.loop.receive(NUMERO, "pode deixar")
-        self.assertEqual(self.dispatcher.drain_inbound(), 1)
-        respostas = self.store.inbound_for("PDV")
-        self.assertEqual([resposta.message_id for resposta in respostas], [message.id])
-        self.assertEqual(self.store.inbound_for("HUB"), [])
-        self.assertEqual(self.store.pending_inbound(), [])
-        eventos = self.store.events_since("PDV", 0)
-        self.assertEqual(eventos[-1].event, "recebida")
-        self.assertEqual(eventos[-1].motivo, MOTIVO_RESPOSTA)
-        self.assertEqual(eventos[-1].external_id, "pedido-3")
-
-    def test_resposta_repetida_pelo_meio_nao_duplica(self):
-        self.pedir_e_enviar()
-        self.loop.receive(NUMERO, "ok")
-        self.assertEqual(self.dispatcher.drain_inbound(), 1)
-        self.loop.receive(NUMERO, "ok")
-        self.assertEqual(self.dispatcher.drain_inbound(), 0)
-        self.assertEqual(len(self.store.inbound_for("PDV")), 1)
-
-    def test_resposta_sem_pedido_correspondente_fica_por_identificar(self):
-        self.loop.receive("21977776666", "quem fala?")
-        self.assertEqual(self.dispatcher.drain_inbound(), 1)
-        self.assertEqual(len(self.store.pending_inbound()), 1)
-        self.assertEqual(self.store.inbound_for("PDV"), [])
-        self.assertEqual(self.store.inbound_for("HUB"), [])
-
-    def test_dois_pedidos_para_o_mesmo_numero_nao_se_escolhe_no_chute(self):
-        primeiro = self.pedir_e_enviar(externo="um")
-        segundo = self.pedir_e_enviar(externo="dois")
-        self.loop.receive(NUMERO, "qual dos dois?")
-        self.dispatcher.drain_inbound()
-        self.assertEqual(len(self.store.pending_inbound()), 1)
-        self.assertEqual(self.store.inbound_for("PDV"), [])
-        self.assertNotIn(primeiro.id, [r.message_id for r in self.store.inbound_for("PDV")])
-        self.assertNotIn(segundo.id, [r.message_id for r in self.store.inbound_for("PDV")])
-
-    def test_meio_que_prova_o_destino_da_resposta_escolhe_o_pedido(self):
-        class ComProva(LoopbackTransportDriver):
-            name = "comprova"
-
-            def correlate(self, reply, candidates):
-                for candidato in candidates:
-                    if candidato.external_id in reply.text:
-                        return candidato
-                return None
-
-        driver = ComProva()
-        self.registry.register(driver)
-        self.registry.bind("PDV", driver.name)
-        self.registry.bind("HUB", driver.name)
-        self.pedir_e_enviar(origem="PDV", externo="nota-fiscal")
-        self.pedir_e_enviar(origem="HUB", externo="agenda")
-        driver.receive(NUMERO, "sobre a nota-fiscal: certo")
-        self.dispatcher.drain_inbound()
-        respostas = self.store.inbound_for("PDV")
-        self.assertEqual(len(respostas), 1)
-        self.assertEqual(self.store.inbound_for("HUB"), [])
-        self.assertEqual(respostas[0].message_id, self.store.get_by_external("PDV", "nota-fiscal").id)
-
-    def test_prova_apontando_para_pedido_que_nao_existe_e_ignorada(self):
-        class Mentiroso(LoopbackTransportDriver):
-            name = "mentiroso"
-
-            def correlate(self, reply, candidates):
-                return MessageBrief(id="invento-1", origem="HUB", external_id="x",
-                                    created_at=time.time(), status=STATUS_ENVIADO)
-
-        driver = Mentiroso()
-        self.registry.register(driver)
-        self.registry.bind("PDV", driver.name)
-        self.pedir_e_enviar(origem="PDV", externo="um")
-        self.pedir_e_enviar(origem="PDV", externo="dois")
-        driver.receive(NUMERO, "resposta")
-        self.dispatcher.drain_inbound()
-        self.assertEqual(len(self.store.pending_inbound()), 1)
-
-    def test_meio_sem_recepcao_nao_e_perguntado(self):
-        class SemRecepcao(LoopbackTransportDriver):
-            name = "semrecepcao"
-            supports_reception = False
-
-        self.registry.register(SemRecepcao())
-        self.registry.bind("HUB", "semrecepcao")
-        self.assertEqual(self.dispatcher.drain_inbound(), 0)
-
-    def test_meio_que_nao_sabe_ler_nao_para_a_ronda(self):
-        class Muda(LoopbackTransportDriver):
-            name = "muda"
-
-            def poll_inbound(self):
-                raise RuntimeError("caixa postal fora do ar")
-
-        self.registry.register(Muda())
-        self.registry.bind("HUB", "muda")
-        self.pedir_e_enviar(origem="PDV")
-        self.loop.receive(NUMERO, "oi")
-        self.assertEqual(self.dispatcher.drain_inbound(), 1)
-
-
 class RondaTeste(unittest.TestCase):
     def setUp(self):
         casa = tempfile.TemporaryDirectory()
@@ -669,7 +517,7 @@ class RondaTeste(unittest.TestCase):
         parada = threading.Event()
         thread = threading.Thread(target=dispatcher.run_forever, args=(parada,), kwargs={"interval": 0.2})
         thread.start()
-        self.store.enqueue(origem="PDV", external_id="v", recipient=NUMERO, text="oi")
+        self.store.enqueue(cliente="PDV", external_id="v", recipient=NUMERO, text="oi")
         limite = time.time() + 5
         while time.time() < limite and self.store.counts("PDV")[STATUS_ENVIADO] == 0:
             time.sleep(0.05)
@@ -699,11 +547,11 @@ class RondaTeste(unittest.TestCase):
             target=dispatcher.run_forever, args=(parada,), kwargs={"interval": 0.2}
         )
         thread.start()
-        self.store.enqueue(origem="PDV", external_id="quebrou", recipient=NUMERO, text="oi")
+        self.store.enqueue(cliente="PDV", external_id="quebrou", recipient=NUMERO, text="oi")
         limite = time.time() + 5
         while time.time() < limite and self.store.counts("PDV")[STATUS_INCERTO] == 0:
             time.sleep(0.05)
-        self.store.enqueue(origem="PDV", external_id="depois", recipient=NUMERO, text="oi")
+        self.store.enqueue(cliente="PDV", external_id="depois", recipient=NUMERO, text="oi")
         limite = time.time() + 5
         while time.time() < limite and self.store.counts("PDV")[STATUS_ENVIADO] == 0:
             time.sleep(0.05)

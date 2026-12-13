@@ -28,10 +28,8 @@ for module in ("pystray", "Xlib"):
 
 # D6, ressalva da auditoria da Fase Alpha. A lista fixa abaixo nao e o que poe os
 # modulos dentro do executavel: o PyInstaller enxerga o import ate dentro de
-# funcao, e e por isso que gaspar.sms.audit, .e2e, .signing e .templates saem no
-# pacote sem estar listados aqui. Lista fixa e colete salva-vidas para o modulo
-# que ainda nao e importado por ninguem, que e o caso da mensageria 2.0: ela so
-# e chamada pelo motorista escolhido na configuracao. E como o import vive
+# funcao, mas a mensageria 2.0 so e chamada pelo motorista escolhido na
+# configuracao, entao a lista fixa e o colete salva-vidas. E como o import vive
 # dentro de um try que apenas desliga a peca em silencio, um executavel sem o
 # modulo nao da erro - chega ao balcao com a mensageria apagada. Por isso a
 # prova e no pacote gerado: python packaging/verifica_pacote.py
@@ -39,8 +37,6 @@ for module in ("pystray", "Xlib"):
 # Lista fixa: a ponte de SMS e importada em tempo de execucao pelo Gaspar.
 hiddenimports += [
     "gaspar.sms",
-    "gaspar.sms.bridge",
-    "gaspar.sms.client",
     "gaspar.sms.config",
     "gaspar.sms.crypto",
     "gaspar.sms.discovery",
@@ -48,7 +44,6 @@ hiddenimports += [
     "gaspar.sms.protocol",
     "gaspar.sms.qr",
     "gaspar.sms.server",
-    "gaspar.sms.store",
 ]
 
 # Lista fixa: os meios da mensageria 2.0 sao escolhidos por origem na
@@ -57,8 +52,6 @@ hiddenimports += [
 hiddenimports += [
     "gaspar.messaging",
     "gaspar.messaging.config",
-    "gaspar.messaging.comprovantes",
-    "gaspar.messaging.convivencia",
     "gaspar.messaging.credentials",
     "gaspar.messaging.dispatcher",
     "gaspar.messaging.errors",

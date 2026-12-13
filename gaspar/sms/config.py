@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
-"""Preferencias e segredos da ponte de SMS."""
+"""Preferencias e segredos do pareamento com o celular."""
 
 from __future__ import annotations
 
@@ -23,22 +23,6 @@ DEFAULT_HTTP_PORT = 8766
 SETUP_TTL_SECONDS = 15 * 60
 MIN_HTTP_PORT = 1024
 MAX_HTTP_PORT = 65535
-MIN_PER_MINUTE = 1
-MAX_PER_MINUTE = 120
-MIN_PER_DAY = 1
-MAX_PER_DAY = 5000
-MIN_PER_NUMBER_HOUR = 1
-MAX_PER_NUMBER_HOUR = 10
-MIN_PER_NUMBER_DAY = 1
-MAX_PER_NUMBER_DAY = 50
-MIN_DUPLICATE_WINDOW = 0
-MAX_DUPLICATE_WINDOW = 1440
-MIN_CLOCK_SKEW = 30
-MAX_CLOCK_SKEW = 300
-MIN_NONCE_TTL = 60
-MAX_NONCE_TTL = 3600
-MIN_AUDIT_RETENTION_DAYS = 1
-MAX_AUDIT_RETENTION_DAYS = 3650
 _SAVE_LOCK = threading.Lock()
 
 
@@ -46,28 +30,18 @@ _SAVE_LOCK = threading.Lock()
 class SmsConfig:
     enabled: bool = False
     http_port: int = DEFAULT_HTTP_PORT
-    api_token: str = ""
-    shared_secret_b64: str = ""
+    #: segredo do pareamento em memoria; no disco ele mora so selado
+    shared_secret_b64: str = field(default="", repr=False, compare=False)
+    shared_secret_sealed: str = field(default="", repr=False, compare=False)
     setup_token: str = ""
     setup_token_created: float = 0.0
     phone_host: str = ""
     phone_port: int = COMMAND_PORT
     license_token: str = ""
-    max_per_minute: int = 20
-    max_per_day: int = 300
-    per_number_per_hour: int = 1
-    per_number_per_day: int = 3
-    duplicate_window_minutes: int = 30
-    require_signed_requests: bool = True
-    only_templates: bool = True
-    request_clock_skew_seconds: int = 60
-    nonce_ttl_seconds: int = 600
     command_sequence: int = 0
     e2e_required: bool = True
     phone_public_key_b64: str = ""
     phone_key_updated_at: float = 0.0
-    audit_key_b64: str = ""
-    audit_retention_days: int = 90
     last_diagnostic_at: float = 0.0
     last_diagnostic_sms_ok: bool = False
     last_diagnostic_battery_ok: bool = False
@@ -79,20 +53,19 @@ class SmsConfig:
     def ensure_secrets(self) -> None:
         if not self.shared_secret_b64:
             self.shared_secret_b64 = base64.b64encode(os.urandom(32)).decode("ascii")
-        if not self.api_token:
-            self.api_token = secrets.token_urlsafe(24)
-        if not self.audit_key_b64:
-            self.audit_key_b64 = base64.b64encode(os.urandom(32)).decode("ascii")
+            self._selado_de = None
 
-    def audit_key(self) -> bytes:
-        try:
-            raw = base64.b64decode(self.audit_key_b64 or "", validate=True)
-        except Exception:
-            raw = b""
-        if len(raw) < 16:
-            self.audit_key_b64 = base64.b64encode(os.urandom(32)).decode("ascii")
-            raw = base64.b64decode(self.audit_key_b64)
-        return raw
+    def _cofre(self):
+        # importacao tardia: o cofre importa gaspar.sms.crypto, que carrega este pacote
+        from ..messaging.vault import KEY_FILENAME, Vault
+
+        base = Path(self.path).parent if self.path else data_dir()
+        cache = getattr(self, "_cofre_cache", None)
+        if cache is not None and cache[0] == base:
+            return cache[1]
+        vault = Vault.load_or_create(base / KEY_FILENAME)
+        self._cofre_cache = (base, vault)
+        return vault
 
     def phone_public_key(self) -> str:
         return str(self.phone_public_key_b64 or "").strip()
@@ -121,10 +94,6 @@ class SmsConfig:
     def phone_key_fingerprint(self) -> str:
         return e2e.fingerprint_b64(self.phone_public_key())
 
-    def rotate_api_token(self) -> str:
-        self.api_token = secrets.token_urlsafe(24)
-        return self.api_token
-
     def next_command_sequence(self) -> int:
         """Contador que so avanca; o celular recusa sequencia repetida."""
         self.command_sequence = max(0, int(self.command_sequence)) + 1
@@ -144,10 +113,17 @@ class SmsConfig:
         return (time.time() - self.setup_token_created) <= SETUP_TTL_SECONDS
 
     def setup_payload(self, ip: str) -> str:
-        """QR lido pelo app: CARACORE-SETUP|ip|porta|chave|token|licenca."""
+        """QR lido pelo app: CARACORE-SETUP|ip|porta|chave|token|licenca.
+
+        Sem celular pareado, o segredo nasce junto com o token e vive o mesmo
+        prazo: um QR fotografado numa sessao nao serve na sessao seguinte.
+        """
         self.ensure_secrets()
         if not self.setup_token_valid(self.setup_token):
             self.new_setup_token()
+            if not self.has_phone_key():
+                self.shared_secret_b64 = base64.b64encode(os.urandom(32)).decode("ascii")
+                self._selado_de = None
         address = (ip or "").strip()
         if not address:
             raise ValueError("endereco de rede indisponivel")
@@ -169,8 +145,16 @@ class SmsConfig:
         conhecidos = {
             item.name: getattr(self, item.name)
             for item in fields(self)
-            if item.name not in ("path", "desconhecidas")
+            if item.name not in ("path", "desconhecidas", "shared_secret_b64")
         }
+        if self.shared_secret_b64:
+            if (
+                not self.shared_secret_sealed
+                or getattr(self, "_selado_de", None) != self.shared_secret_b64
+            ):
+                self.shared_secret_sealed = self._cofre().seal(self.shared_secret_b64)
+                self._selado_de = self.shared_secret_b64
+            conhecidos["shared_secret_sealed"] = self.shared_secret_sealed
         gravado = {**(self.desconhecidas or {}), **conhecidos}
         tmp = target.with_suffix(target.suffix + ".tmp")
         with _SAVE_LOCK:
@@ -184,7 +168,7 @@ class SmsConfig:
 
 
 def _as_bool(value: object, atual: bool) -> bool:
-    """Mesma regra da barra 2.0: o que nao e um sim claro deixa o valor de antes."""
+    """O que nao e um sim claro deixa o valor de antes."""
     if isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -224,29 +208,7 @@ def _coerce(config: SmsConfig, raw: dict) -> None:
 def _clamp(config: SmsConfig) -> None:
     config.http_port = max(MIN_HTTP_PORT, min(MAX_HTTP_PORT, config.http_port or DEFAULT_HTTP_PORT))
     config.phone_port = max(1, min(65535, config.phone_port or COMMAND_PORT))
-    config.max_per_minute = max(MIN_PER_MINUTE, min(MAX_PER_MINUTE, config.max_per_minute or 20))
-    config.max_per_day = max(MIN_PER_DAY, min(MAX_PER_DAY, config.max_per_day or 300))
-    config.per_number_per_hour = max(
-        MIN_PER_NUMBER_HOUR, min(MAX_PER_NUMBER_HOUR, config.per_number_per_hour or 1)
-    )
-    config.per_number_per_day = max(
-        config.per_number_per_hour,
-        max(MIN_PER_NUMBER_DAY, min(MAX_PER_NUMBER_DAY, config.per_number_per_day or 3)),
-    )
-    config.duplicate_window_minutes = max(
-        MIN_DUPLICATE_WINDOW, min(MAX_DUPLICATE_WINDOW, config.duplicate_window_minutes or 0)
-    )
-    config.request_clock_skew_seconds = max(
-        MIN_CLOCK_SKEW, min(MAX_CLOCK_SKEW, config.request_clock_skew_seconds or 60)
-    )
-    config.nonce_ttl_seconds = max(
-        MIN_NONCE_TTL, min(MAX_NONCE_TTL, config.nonce_ttl_seconds or 600)
-    )
     config.command_sequence = max(0, config.command_sequence or 0)
-    config.audit_retention_days = max(
-        MIN_AUDIT_RETENTION_DAYS,
-        min(MAX_AUDIT_RETENTION_DAYS, config.audit_retention_days or 90),
-    )
     if not e2e.is_valid_public_key_b64(config.phone_public_key_b64):
         config.phone_public_key_b64 = ""
         config.phone_key_updated_at = 0.0
@@ -266,6 +228,18 @@ def load_config(path: Path | None = None) -> SmsConfig:
             chave: valor for chave, valor in raw.items() if chave not in conhecidos
         }
     _clamp(config)
-    config.ensure_secrets()
+    if config.shared_secret_b64:
+        # texto aberto de versao anterior: o save abaixo sela e some do arquivo
+        config._selado_de = None
+    elif config.shared_secret_sealed:
+        from ..messaging.errors import StorageError
+
+        try:
+            config.shared_secret_b64 = config._cofre().open(config.shared_secret_sealed)
+            config._selado_de = config.shared_secret_b64
+        except StorageError:
+            # sem o cofre desta maquina, o pareamento antigo nao volta: o QR renova
+            config.shared_secret_sealed = ""
+            config._selado_de = None
     config.save(target)
     return config

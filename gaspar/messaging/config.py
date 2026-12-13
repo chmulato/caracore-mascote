@@ -3,9 +3,9 @@
 
 """Configuracao da barra de mensagens do Gaspar 2.0.
 
-Tudo comeca desligado. Enquanto ``enabled`` for falso, nenhuma porta abre,
-nenhum meio se mexe e o mascote continua exatamente como na versao 1.7. Assim o
-codigo novo pode entrar no produto sem mudar o comportamento de quem ja usa.
+Tudo comeca desligado. Enquanto ``enabled`` for falso, nenhuma porta abre e
+nenhum meio se mexe. Cada cliente escolhe por onde envia (celular, e-mail de
+reserva ou o ensaio local), e o e-mail so vira reserva com consentimento.
 
 A porta e sempre local (127.0.0.1): o contrato e entre programas do mesmo
 computador de balcao, nunca pela internet.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from gaspar.paths import data_dir
 
-from .model import origem_somente_leitura, validar_origem
+from .model import validar_cliente
 
 CONFIG_FILENAME = "messaging.json"
 DEFAULT_HOST = "127.0.0.1"
@@ -82,18 +82,13 @@ class MessagingConfig:
     enabled: bool = False
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
-    require_signed_requests: bool = True
-    request_clock_skew_seconds: int = 60
-    nonce_ttl_seconds: int = 600
     max_pending: int = 2000
     daily_limit_per_origin: int = 300
     #: teto de pedidos de uma origem em cada janela de 60 segundos (D3)
     per_minute_limit_per_origin: int = 20
     max_attempts: int = 2
     poll_interval_seconds: float = 2.0
-    #: motorista escolhido por codigo de origem: {"PDV": "loopback", "HUB": "android_lan"}.
-    #: Nome de frente somente leitura pode ficar gravado da versao anterior, mas a
-    #: barra nao liga meio para ele.
+    #: motorista escolhido por cliente: {"PDV": "android_lan", "AGENDA": "smtp_email"}
     transports: dict[str, str] = field(default_factory=dict)
     #: ajustes de cada motorista, pelo nome: {"smtp_email": {...}, "android_lan": {...}}
     transport_settings: dict[str, dict] = field(default_factory=dict)
@@ -109,11 +104,6 @@ class MessagingConfig:
             host = DEFAULT_HOST
         self.host = host
         self.port = _as_int(self.port, DEFAULT_PORT, low=0, high=65535)
-        self.require_signed_requests = _as_bool(self.require_signed_requests, True)
-        self.request_clock_skew_seconds = _as_int(
-            self.request_clock_skew_seconds, 60, low=5, high=600
-        )
-        self.nonce_ttl_seconds = _as_int(self.nonce_ttl_seconds, 600, low=10, high=3600)
         self.max_pending = _as_int(self.max_pending, 2000, low=1, high=200_000)
         self.daily_limit_per_origin = _as_int(self.daily_limit_per_origin, 300, low=1, high=100_000)
         self.per_minute_limit_per_origin = _as_int(
@@ -130,10 +120,10 @@ class MessagingConfig:
         items = value if isinstance(value, dict) else {}
         for key, item in items.items():
             try:
-                origin = validar_origem(key)
+                name = validar_cliente(key)
             except ValueError:
                 continue
-            result[origin] = str(item or "").strip()
+            result[name] = str(item or "").strip()
         return result
 
     @staticmethod
@@ -153,40 +143,32 @@ class MessagingConfig:
 
     # ------------------------------------------------------------------ meios
 
-    def transport_for(self, origem: str) -> str:
+    def transport_for(self, cliente: str) -> str:
         try:
-            return self.transports.get(validar_origem(origem), "")
+            return self.transports.get(validar_cliente(cliente), "")
         except ValueError:
             return ""
 
-    def set_transport(self, origem: str, transport: str) -> None:
-        origin = validar_origem(origem)
-        if origem_somente_leitura(origin):
-            raise ValueError(f"{origin} esta em somente leitura nesta versao: nao escolhe canal")
-        name = str(transport or "").strip()
-        if name:
-            self.transports[origin] = name
+    def set_transport(self, cliente: str, transport: str) -> None:
+        name = validar_cliente(cliente)
+        chosen = str(transport or "").strip()
+        if chosen:
+            self.transports[name] = chosen
         else:
-            self.transports.pop(origin, None)
+            self.transports.pop(name, None)
 
     @property
-    def origins_with_transport(self) -> tuple[str, ...]:
-        return tuple(sorted(origem for origem, nome in self.transports.items() if nome))
+    def clientes_com_transporte(self) -> tuple[str, ...]:
+        return tuple(sorted(name for name, chosen in self.transports.items() if chosen))
 
     @property
     def meios_citados(self) -> tuple[str, ...]:
         """Motoristas que alguem escolheu, sem repeticao e em ordem de nome.
 
         E a lista que a fabrica percorre: ninguem monta uma caixa postal ou um
-        celular que nenhuma origem foi usar. Origem em somente leitura nao cita
-        canal, mesmo que um arquivo antigo ainda traga a escolha gravada.
+        celular que nenhum cliente foi usar.
         """
-        citados = {
-            nome
-            for origem, nome in self.transports.items()
-            if nome and not origem_somente_leitura(origem)
-        }
-        return tuple(sorted(citados))
+        return tuple(sorted({nome for nome in self.transports.values() if nome}))
 
     def settings_for(self, nome: str) -> dict:
         """Os ajustes gravados para um motorista. Ausente = objeto vazio."""
@@ -209,9 +191,6 @@ class MessagingConfig:
             "enabled": self.enabled,
             "host": self.host,
             "port": self.port,
-            "require_signed_requests": self.require_signed_requests,
-            "request_clock_skew_seconds": self.request_clock_skew_seconds,
-            "nonce_ttl_seconds": self.nonce_ttl_seconds,
             "max_pending": self.max_pending,
             "daily_limit_per_origin": self.daily_limit_per_origin,
             "per_minute_limit_per_origin": self.per_minute_limit_per_origin,

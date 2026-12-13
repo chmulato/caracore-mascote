@@ -40,6 +40,8 @@ class Settings:
     only_when_idle: bool = True
     idle_seconds: int = 60
     pause_fullscreen: bool = True
+    #: idioma da interface: "pt-BR" (padrao) ou "en"; qualquer outro valor cai no padrao
+    language: str = "pt-BR"
     #: o que o arquivo tem e esta versao ainda nao conhece; volta igual ao regrava
     desconhecidas: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -83,6 +85,8 @@ def load_settings(path: Path | None = None) -> Settings:
                 settings.opacity = 82
         elif key == "press_key":
             settings.press_key = value if value in KEY_CHOICES else "none"
+        elif key == "language":
+            settings.language = value if value in ("pt-BR", "en") else "pt-BR"
         elif isinstance(getattr(settings, key), bool):
             setattr(settings, key, bool(value))
         else:

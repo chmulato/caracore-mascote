@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
+# Copyright (C) 2026 Cara Core Informatica - Christian Vladimir Uhdre Mulato
 
-"""O contrato local visto por quem pede: o PDV na frente do caixa e o Hub no deposito.
+"""O contrato local visto por quem pede: qualquer aplicacao atras do mesmo token.
 
-Estes casos nao medem o motorista nem a fila por dentro. Medem as quatro promessas
-que um produto precisa ter antes de ligar para o Gaspar:
+Estes casos nao medem o motorista nem a fila por dentro. Medem as promessas que
+um produto precisa ter antes de ligar para o Gaspar:
 
 1. pedir nunca espera o meio fisico responder;
 2. o pedido recusado volta para a fila e se esgota sozinho, sem o produto mexer;
 3. um celular lento de um lado nao faz o pedido do outro lado desaparecer;
-4. nenhuma dependencia de nuvem entra pelo pacote da mensageria.
+4. a identidade de quem pediu vem da credencial, nunca do corpo do pedido;
+5. nenhuma dependencia de nuvem entra pelo pacote da mensageria.
 
 Nada aqui abre rede para fora de 127.0.0.1 e nenhum endereco de verdade aparece.
 """
@@ -18,7 +19,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 import tempfile
 import threading
 import time
@@ -27,14 +27,9 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 from gaspar.messaging.config import DEFAULT_HOST, MessagingConfig, is_loopback_host
-from gaspar.messaging.model import (
-    STATUS_ENVIADO,
-    STATUS_FALHOU,
-    STATUS_FILA,
-)
+from gaspar.messaging.model import STATUS_ENVIADO, STATUS_FALHOU, STATUS_FILA
 from gaspar.messaging.service import MessagingService
 from gaspar.messaging.transports.loopback import LoopbackTransportDriver
-from gaspar.sms import signing
 
 NUMERO = "11988887777"
 OUTRO_NUMERO = "21977776666"
@@ -81,7 +76,6 @@ class BaseIntegracao(unittest.TestCase):
         config = MessagingConfig(
             enabled=True,
             port=0,
-            require_signed_requests=True,
             poll_interval_seconds=0.2,
             max_attempts=2,
         )
@@ -93,22 +87,14 @@ class BaseIntegracao(unittest.TestCase):
 
     # ------------------------------------------------------------------ ajuda
 
-    def pedir(self, credencial, numero=NUMERO, externo="venda-1"):
-        """POST assinado pelo produto. Devolve (codigo, corpo, segundos-da-chamada)."""
+    def pedir(self, credencial, numero=NUMERO, externo="venda-1", path="/v2/mensagem"):
+        """POST como o produto integrado. Devolve (codigo, corpo, segundos-da-chamada)."""
         body = json.dumps(
             {"id_externo": externo, "destino": numero, "mensagem": CONTEUDO}
         ).encode("utf-8")
-        path = "/v2/messages"
-        momento = int(time.time())
-        nonce = secrets.token_hex(8)
         headers = {
             "Content-Type": "application/json",
             "X-Api-Token": credencial.token,
-            signing.TIMESTAMP_HEADER: str(momento),
-            signing.NONCE_HEADER: nonce,
-            signing.SIGNATURE_HEADER: signing.sign_request(
-                credencial.secret.encode("utf-8"), "POST", path, body, momento, nonce
-            ),
         }
         inicio = time.monotonic()
         connection = HTTPConnection("127.0.0.1", self.service.port, timeout=10)
@@ -122,7 +108,7 @@ class BaseIntegracao(unittest.TestCase):
         return codigo, json.loads(texto), time.monotonic() - inicio
 
     def estado(self, credencial, externo):
-        codigo, dados = self._get(credencial, "/v2/messages?id_externo=" + externo)
+        codigo, dados = self._get(credencial, "/v2/status?id_externo=" + externo)
         return None if codigo != 200 else dados["pedido"]
 
     def _get(self, credencial, path):
@@ -152,6 +138,69 @@ class BaseIntegracao(unittest.TestCase):
         )
 
 
+class PortaUnicaTeste(BaseIntegracao):
+    """Uma porta, um token e o cliente preso a credencial, nunca ao corpo."""
+
+    def test_as_duas_grafias_do_caminho_guardam_o_mesmo_pedido(self):
+        codigo, corpo, _ = self.pedir(self.pdv, externo="venda-a")
+        self.assertEqual(codigo, 202)
+        self.assertTrue(corpo["ok"])
+        self.assertTrue(corpo["criado"])
+        self.assertEqual(corpo["pedido"]["cliente"], "PDV")
+        self.assertEqual(corpo["pedido"]["status"], STATUS_FILA)
+
+        codigo, corpo, _ = self.pedir(self.pdv, externo="venda-b", path="/v2/messages")
+        self.assertEqual(codigo, 202)
+        self.assertEqual(corpo["pedido"]["cliente"], "PDV")
+
+    def test_sem_token_nao_entra(self):
+        connection = HTTPConnection("127.0.0.1", self.service.port, timeout=10)
+        body = json.dumps({"destino": NUMERO, "mensagem": CONTEUDO}).encode("utf-8")
+        try:
+            connection.request(
+                "POST", "/v2/mensagem", body=body, headers={"Content-Type": "application/json"}
+            )
+            resposta = connection.getresponse()
+            resposta.read()
+            self.assertEqual(resposta.status, 401)
+        finally:
+            connection.close()
+
+    def test_o_corpo_nao_escolhe_quem_assina(self):
+        body = json.dumps(
+            {
+                "id_externo": "venda-t",
+                "destino": NUMERO,
+                "mensagem": CONTEUDO,
+                "cliente": "HUB",
+            }
+        ).encode("utf-8")
+        connection = HTTPConnection("127.0.0.1", self.service.port, timeout=10)
+        try:
+            connection.request(
+                "POST",
+                "/v2/mensagem",
+                body=body,
+                headers={"Content-Type": "application/json", "X-Api-Token": self.pdv.token},
+            )
+            resposta = connection.getresponse()
+            dados = json.loads(resposta.read().decode("utf-8"))
+        finally:
+            connection.close()
+        self.assertEqual(dados["pedido"]["cliente"], "PDV")
+
+    def test_o_pedido_de_um_cliente_e_invisivel_para_o_outro(self):
+        self.pedir(self.pdv, externo="venda-z")
+        codigo, _ = self._get(self.hub, "/v2/status?id_externo=venda-z")
+        self.assertEqual(codigo, 404)
+
+    def test_a_resposta_publica_nao_leva_numero_nem_texto(self):
+        _, corpo, _ = self.pedir(self.pdv, externo="venda-p")
+        texto = json.dumps(corpo)
+        self.assertNotIn(CONTEUDO, texto)
+        self.assertNotIn(NUMERO, texto)
+
+
 class PedidoNaoEsperaOMeio(BaseIntegracao):
     """O caixa nao pode parar de vender porque o celular esta demorando."""
 
@@ -163,7 +212,7 @@ class PedidoNaoEsperaOMeio(BaseIntegracao):
         self.service.registry.bind("PDV", meio.name)
         # um pedido ja na fila ocupa a ronda dentro do submit por 2 s
         self.service.store.enqueue(
-            origem="PDV", external_id="ancora-1", recipient=NUMERO, text=CONTEUDO
+            cliente="PDV", external_id="ancora-1", recipient=NUMERO, text=CONTEUDO
         )
         self.assertTrue(meio.entrando.wait(5.0), "a ronda nao chegou ao meio")
 
@@ -226,7 +275,7 @@ class RecusaVoltaParaAFila(BaseIntegracao):
         self.assertEqual(self.service.dispatcher.run_once(), 1)
         pedido = self.estado(self.hub, "retirada-5")
         self.assertEqual(pedido["status"], STATUS_ENVIADO)
-        self.assertEqual(pedido["origem"], "HUB")
+        self.assertEqual(pedido["cliente"], "HUB")
 
 
 class DoisProdutosNoMesmoBalcao(BaseIntegracao):
@@ -258,7 +307,7 @@ class DoisProdutosNoMesmoBalcao(BaseIntegracao):
         )
         self.assertEqual(lento.chamadas, 1)
         self.assertEqual(len(rapido.submitted), 1)
-        self.assertEqual(rapido.submitted[0].origem, "HUB")
+        self.assertEqual(rapido.submitted[0].cliente, "HUB")
 
 
 class NenhumHostExterno(unittest.TestCase):
