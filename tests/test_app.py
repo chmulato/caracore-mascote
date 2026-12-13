@@ -25,7 +25,7 @@ from gaspar import app as app_module
 from gaspar import updates
 from gaspar.messaging.config import MessagingConfig
 from gaspar.messaging.credentials import CredentialVault
-from gaspar.messaging.model import ORIGENS_CONHECIDAS
+from gaspar.messaging.model import ORIGENS_CONHECIDAS, origem_somente_leitura
 from gaspar.messaging.service import DB_FILENAME as MESSAGING_DB_FILENAME
 from gaspar.messaging.store import MessageStore
 from gaspar.messaging.transport import Health
@@ -34,6 +34,7 @@ from gaspar.messaging.transports.factory import construir
 from gaspar.messaging.transports.smtp_email import EmailBridgeDriver
 from gaspar.messaging.vault import KEY_FILENAME as MESSAGING_KEY_FILENAME, Vault
 from gaspar.paths import data_dir
+from gaspar.sms.config import SETUP_TTL_SECONDS
 
 TEM_TELA = bool(os.environ.get("DISPLAY")) or sys.platform in ("win32", "darwin")
 
@@ -297,6 +298,16 @@ class ExecucaoDireta:
 
     def join(self, timeout=None) -> None:
         return None
+
+
+def textos_de_rotulos(widget) -> list[str]:
+    """Todo texto de rotulo vivo na arvore, inclusive os que ninguem guarda na mao."""
+    achados: list[str] = []
+    for filho in widget.winfo_children():
+        if isinstance(filho, ttk.Label):
+            achados.append(str(filho.cget("text")))
+        achados.extend(textos_de_rotulos(filho))
+    return achados
 
 
 @unittest.skipUnless(TEM_TELA, "Tk precisa de tela (no Linux a esteira usa xvfb)")
@@ -783,6 +794,24 @@ class CelularSmsTests(PainelBase):
             self.app._on_show_qr()
             self.pump()
         self.assertIn("Nao foi possivel gerar o QR", self.app._sms_qr_image_label.cget("text"))
+
+    def test_a_janela_do_qr_se_torna_com_o_titulo_do_pareamento(self):
+        """O titulo e a primeira palavra que o lojista le antes de apontar a camera."""
+        self.usar_fakes()
+        self.app.sms_server = SimpleNamespace(port=8788)
+        self.app._on_show_qr()
+        self.pump()
+        self.assertEqual("Parear celular", self.app._sms_qr_window.title(), "titulo da janela do QR")
+
+    def test_o_prazo_do_qr_na_tela_e_o_prazo_que_o_codigo_cobra(self):
+        """Tela e token tem de dizer o mesmo prazo: os dois lados falham se um deles mudar."""
+        self.usar_fakes()
+        self.app.sms_server = SimpleNamespace(port=8788)
+        self.app._on_show_qr()
+        self.pump()
+        esperado = f"O codigo vale por {SETUP_TTL_SECONDS // 60} minutos."
+        self.assertIn(esperado, textos_de_rotulos(self.app._sms_qr_window), "o prazo escrito na tela")
+        self.assertEqual(15 * 60, SETUP_TTL_SECONDS, "o pareamento foi combinado em quinze minutos")
 
     def test_envio_de_teste(self):
         config, bridge = self.usar_fakes()
@@ -1965,6 +1994,29 @@ class AcessoDeProgramaTests(PainelBase):
             {o: v for o, v in self.cofre().describe().items() if v["emitida_em"]},
             "nenhum programa ficou com acesso de pe",
         )
+
+    def test_a_linha_reservada_avisa_o_que_a_janela_nao_faz_por_ela(self):
+        """Ink e CSO seguem na lista, e so elas levam o aviso do que esta janela nao faz.
+
+        Sem o aviso, o lojista marca a caixa de um programa reservado e espera uma chave
+        que nunca vem: a linha tem de dizer em voz alta que nao envia mensagem e que a
+        janela nao cria nem troca as chaves deste programa.
+        """
+        self.abrir_acesso()
+        aviso = (
+            "Ainda nao participa nesta versao: nao envia mensagens e esta janela nao "
+            "cria nem troca as chaves deste programa."
+        )
+        na_janela = textos_de_rotulos(self.app._acesso_window).count(aviso)
+        self.assertEqual(2, na_janela, "as duas linhas reservadas levam o aviso, uma vez cada")
+        for origem in ORIGENS_CONHECIDAS:
+            with self.subTest(origem=origem):
+                quadro = self.app._acesso_linhas[origem]["criar"].master
+                self.assertEqual(
+                    origem_somente_leitura(origem),
+                    aviso in textos_de_rotulos(quadro),
+                    "o aviso da linha reservada e so dela",
+                )
 
     # ------------------------------------------------------- a lista nao e mais constante
 
