@@ -25,6 +25,7 @@ os.environ["GASPAR_HOME"] = tempfile.mkdtemp(prefix="gaspar-smoke-")
 from gaspar import activity  # noqa: E402
 from gaspar import telemetry_hosts as hosts  # noqa: E402
 from gaspar.config import Settings, load_settings, save_settings  # noqa: E402
+from gaspar.i18n import t  # noqa: E402
 from gaspar.paths import log_path  # noqa: E402
 from gaspar.presence import PresenceEngine  # noqa: E402
 
@@ -229,7 +230,7 @@ def test_gui() -> None:
         app.open_sms_panel()
         root.update_idletasks()
         check(app._sms_window is not None and app._sms_window.winfo_exists(), "sms: janela Celular/SMS abre")
-        check(app.sms_status_var.get() == "Ponte de SMS desligada", "sms: ponte desligada no teste")
+        check(app.sms_status_var.get() == t("sms.status_desligada"), "sms: ponte desligada no teste")
         app._close_sms_window()
 
         app.open_logs()
