@@ -1,153 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
-"""Testes do lado que fala com o celular: TCP, descoberta na rede, IP local e QR."""
+"""Testes do lado que fala com o celular: descoberta na rede, IP local e QR."""
 
 from __future__ import annotations
 
-import json
 import socket
-import struct
 import sys
-import threading
-import time
 import unittest
 from unittest import mock
 
 from gaspar.sms import discovery, network, qr
-from gaspar.sms.client import PhoneClient, PhoneOffline
-from gaspar.sms.crypto import decrypt, encrypt
-from gaspar.sms.protocol import DISCOVERY_PORT, MAX_FRAME, frame
-
-
-def read_exact(sock: socket.socket, size: int) -> bytes:
-    dados = bytearray()
-    while len(dados) < size:
-        parte = sock.recv(size - len(dados))
-        if not parte:
-            break
-        dados.extend(parte)
-    return bytes(dados)
-
-
-class CelularFalso:
-    """Celular minimo: le o comando cifrado e responde o que o teste pedir."""
-
-    def __init__(self, chave: bytes, ack=None, ack_bruto: bytes | None = None, silencioso=False):
-        self.chave = chave
-        self.ack = ack
-        self.ack_bruto = ack_bruto
-        self.silencioso = silencioso
-        self.comandos: list[dict] = []
-        self.erro: Exception | None = None
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._sock.bind(("127.0.0.1", 0))
-        self._sock.listen(1)
-        self.port = self._sock.getsockname()[1]
-        self._thread = threading.Thread(target=self._serve, daemon=True)
-
-    def __enter__(self):
-        self._thread.start()
-        return self
-
-    def __exit__(self, *_args):
-        self._sock.close()
-        self._thread.join(timeout=2)
-
-    def _serve(self):
-        try:
-            conexao, _ = self._sock.accept()
-            conexao.settimeout(3)
-            with conexao:
-                cabecalho = read_exact(conexao, 4)
-                if len(cabecalho) == 4:
-                    tamanho = struct.unpack(">I", cabecalho)[0]
-                    corpo = read_exact(conexao, tamanho)
-                    self.comandos.append(json.loads(decrypt(self.chave, corpo).decode("utf-8")))
-                if self.silencioso:
-                    time.sleep(0.5)
-                elif self.ack is not None:
-                    conexao.sendall(frame(encrypt(self.chave, json.dumps(self.ack).encode("utf-8"))))
-                elif self.ack_bruto is not None:
-                    conexao.sendall(self.ack_bruto)
-        except Exception as exc:  # guardado para o teste falhar com contexto
-            self.erro = exc
-
-
-def porta_fechada() -> int:
-    sonda = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sonda.bind(("127.0.0.1", 0))
-    porta = sonda.getsockname()[1]
-    sonda.close()
-    return porta
-
-
-class PhoneClientTests(unittest.TestCase):
-    def test_sends_encrypted_command_and_reads_ack(self):
-        chave = b"k" * 32
-        with CelularFalso(chave, ack={"ok": True, "status": "accepted"}) as celular:
-            resultado = PhoneClient("127.0.0.1", celular.port, chave, timeout=2, ack_timeout=1).send(
-                envelope="envelope-1",
-                msg_id="job-1",
-                timestamp=123.0,
-                base_url="http://192.168.0.10:8766",
-                sequence=4,
-                number="5511999999999",
-                message="Venda 1",
-            )
-        self.assertIsNone(celular.erro)
-        self.assertTrue(resultado.acknowledged)
-        self.assertEqual(resultado.ack["status"], "accepted")
-        comando = celular.comandos[0]
-        self.assertEqual(comando["envelope"], "envelope-1")
-        self.assertEqual(comando["id"], "job-1")
-        self.assertEqual(comando["base"], "http://192.168.0.10:8766")
-        self.assertEqual(comando["seq"], 4)
-        self.assertNotIn("number", comando)
-        self.assertNotIn("message", comando)
-
-    def test_legacy_mode_carries_number_and_text(self):
-        chave = b"k" * 32
-        with CelularFalso(chave, ack={"ok": True}) as celular:
-            PhoneClient("127.0.0.1", celular.port, chave, timeout=2, ack_timeout=1).send(
-                number="5511999999999", message="Venda 1"
-            )
-        comando = celular.comandos[0]
-        self.assertEqual(comando["number"], "5511999999999")
-        self.assertEqual(comando["message"], "Venda 1")
-        self.assertNotIn("envelope", comando)
-
-    def test_silent_phone_is_still_a_successful_delivery_attempt(self):
-        chave = b"k" * 32
-        with CelularFalso(chave, silencioso=True) as celular:
-            resultado = PhoneClient("127.0.0.1", celular.port, chave, timeout=2, ack_timeout=0.2).send(
-                envelope="e", msg_id="j"
-            )
-        self.assertFalse(resultado.acknowledged)
-        self.assertIsNone(resultado.ack)
-        self.assertEqual(celular.comandos[0]["id"], "j")
-
-    def test_offline_phone_raises(self):
-        with self.assertRaises(PhoneOffline):
-            PhoneClient("127.0.0.1", porta_fechada(), b"k" * 32, timeout=0.5).send(envelope="e")
-
-    def test_malformed_ack_is_ignored(self):
-        chave = b"k" * 32
-        casos = {
-            "curto": b"\x00\x00",
-            "zero": struct.pack(">I", 0),
-            "grande": struct.pack(">I", MAX_FRAME + 1),
-            "lixo": frame(b"nao-cifrado"),
-            "truncado": struct.pack(">I", 10) + b"abc",
-        }
-        for nome, bruto in casos.items():
-            with self.subTest(nome):
-                with CelularFalso(chave, ack_bruto=bruto) as celular:
-                    resultado = PhoneClient(
-                        "127.0.0.1", celular.port, chave, timeout=2, ack_timeout=0.5
-                    ).send(envelope="e")
-                self.assertFalse(resultado.acknowledged, nome)
-                self.assertIsNone(resultado.ack, nome)
+from gaspar.sms.protocol import DISCOVERY_PORT
 
 
 class FakeUdp:

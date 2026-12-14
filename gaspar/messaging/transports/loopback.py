@@ -13,7 +13,6 @@ Nao envia nada por meio fisico algum. Serve para tres coisas:
 
 from __future__ import annotations
 
-import time
 from collections import deque
 
 from gaspar.messaging.model import Message
@@ -23,7 +22,6 @@ from gaspar.messaging.transport import (
     OUTCOME_UNAVAILABLE,
     OUTCOME_UNKNOWN,
     Health,
-    InboundReply,
     SmsTransportDriver,
     SubmitResult,
 )
@@ -40,8 +38,6 @@ class LoopbackTransportDriver(SmsTransportDriver):
     """Guarda os pedidos em memoria e responde o que estiver escalado."""
 
     name = "loopback"
-    supports_reception = True
-    supports_delivery_report = True
 
     def __init__(
         self,
@@ -53,7 +49,6 @@ class LoopbackTransportDriver(SmsTransportDriver):
         self.available = available
         self.submitted: list[Message] = []
         self._outcomes: deque[SubmitResult] = deque()
-        self._inbound: deque[InboundReply] = deque()
         for outcome in outcomes or []:
             self.script(outcome)
 
@@ -64,12 +59,6 @@ class LoopbackTransportDriver(SmsTransportDriver):
             return
         name = _ALIAS.get(str(outcome or "").strip(), OUTCOME_ACCEPTED)
         self._outcomes.append(SubmitResult(name, "" if name == OUTCOME_ACCEPTED else str(outcome)))
-
-    def receive(self, sender: str, text: str, reference: str = "", when: float | None = None) -> None:
-        """Atalho de teste: faz uma resposta chegar por este meio."""
-        self._inbound.append(
-            InboundReply(self.device_id, sender, text, time.time() if when is None else when, reference)
-        )
 
     def health(self) -> Health:
         if not self.available:
@@ -83,8 +72,3 @@ class LoopbackTransportDriver(SmsTransportDriver):
         if self._outcomes:
             return self._outcomes.popleft()
         return SubmitResult(OUTCOME_ACCEPTED, "loopback", message.id)
-
-    def poll_inbound(self) -> list[InboundReply]:
-        pending = list(self._inbound)
-        self._inbound.clear()
-        return pending

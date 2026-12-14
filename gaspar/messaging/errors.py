@@ -18,20 +18,8 @@ class InvalidRequest(MessagingError):
     """Pedido fora do formato: falta campo, campo invalido ou corpo grande."""
 
 
-class OriginMismatch(MessagingError):
-    """A credencial nao pertence a origem declarada no pedido."""
-
-
-class UnknownMessage(MessagingError):
-    """Nao ha pedido com aquele identificador para aquela origem."""
-
-
 class QueueFull(MessagingError):
     """A fila guardada atingiu o limite configurado."""
-
-
-class RateLimited(MessagingError):
-    """O limite diario daquela origem foi atingido."""
 
 
 class CredentialError(MessagingError):

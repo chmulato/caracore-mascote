@@ -74,12 +74,12 @@ class PresencaDoPainelTest(unittest.TestCase):
             self.assertEqual(load_settings(target).press_key, "none")
 
 
-class PonteSms1xTest(unittest.TestCase):
-    def test_a_porta_do_celular_nasce_fechada(self):
+class PareamentoDoCelularTest(unittest.TestCase):
+    def test_a_porta_do_pareamento_nasce_fechada(self):
         self.assertFalse(SmsConfig().enabled)
         with tempfile.TemporaryDirectory() as tmp:
             alvo = Path(tmp) / "sms_config.json"
-            alvo.write_text(json.dumps({"max_per_day": 10}), encoding="utf-8")
+            alvo.write_text(json.dumps({"http_port": 9000}), encoding="utf-8")
             self.assertFalse(carregar_ponte_1x(alvo).enabled)
 
     def test_ponte_que_o_cliente_ligou_fica_ligada_ao_reler(self):
@@ -88,7 +88,7 @@ class PonteSms1xTest(unittest.TestCase):
             alvo.write_text(json.dumps({"enabled": True}), encoding="utf-8")
             self.assertTrue(carregar_ponte_1x(alvo).enabled)
 
-    def test_texto_que_negue_o_ligamento_nao_abre_a_ponte(self):
+    def test_texto_que_negue_o_ligamento_nao_abre_a_porta(self):
         for cru in ("false", "0", "nao", "off", ""):
             with tempfile.TemporaryDirectory() as tmp:
                 alvo = Path(tmp) / "sms_config.json"
@@ -98,13 +98,10 @@ class PonteSms1xTest(unittest.TestCase):
     def test_texto_que_o_gaspar_nao_entende_deixa_o_padrao(self):
         with tempfile.TemporaryDirectory() as tmp:
             alvo = Path(tmp) / "sms_config.json"
-            alvo.write_text(
-                json.dumps({"enabled": "x", "require_signed_requests": "talvez"}),
-                encoding="utf-8",
-            )
+            alvo.write_text(json.dumps({"enabled": "x"}), encoding="utf-8")
             config = carregar_ponte_1x(alvo)
             self.assertFalse(config.enabled)
-            self.assertTrue(config.require_signed_requests)
+            self.assertTrue(config.e2e_required)
 
     def test_cliente_que_escreveu_sim_na_ponte_fica_atendido(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,12 +109,22 @@ class PonteSms1xTest(unittest.TestCase):
             alvo.write_text(json.dumps({"enabled": "sim"}), encoding="utf-8")
             self.assertTrue(carregar_ponte_1x(alvo).enabled)
 
-    def test_os_limites_prometidos_na_loja_valem_por_padrao(self):
+    def test_o_pareamento_promete_envelope_e_porta_conhecida(self):
         padrao = SmsConfig()
-        self.assertTrue(padrao.require_signed_requests)
-        self.assertTrue(padrao.only_templates)
-        self.assertEqual(padrao.per_number_per_hour, 1)
-        self.assertEqual(padrao.per_number_per_day, 3)
+        self.assertTrue(padrao.e2e_required)
+        self.assertEqual(padrao.phone_port, 49998)
+        self.assertEqual(padrao.http_port, 8766)
+
+    def test_chave_de_celular_que_nao_e_chave_e_limpa_ao_reler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            alvo = Path(tmp) / "sms_config.json"
+            alvo.write_text(
+                json.dumps({"phone_public_key_b64": "nao-e-chave", "phone_key_updated_at": 5.0}),
+                encoding="utf-8",
+            )
+            config = carregar_ponte_1x(alvo)
+            self.assertEqual(config.phone_public_key_b64, "")
+            self.assertEqual(config.phone_key_updated_at, 0.0)
 
 
 class BarraMensagens20Test(unittest.TestCase):
@@ -125,8 +132,14 @@ class BarraMensagens20Test(unittest.TestCase):
         padrao = MessagingConfig()
         self.assertFalse(padrao.enabled)
         self.assertEqual(padrao.transports, {})
-        self.assertTrue(padrao.require_signed_requests)
         self.assertEqual(padrao.host, "127.0.0.1")
+
+    def test_os_limites_prometidos_na_loja_valem_por_padrao(self):
+        padrao = MessagingConfig()
+        self.assertEqual(padrao.max_pending, 2000)
+        self.assertEqual(padrao.daily_limit_per_origin, 300)
+        self.assertEqual(padrao.per_minute_limit_per_origin, 20)
+        self.assertEqual(padrao.max_attempts, 2)
 
     def test_texto_que_negue_o_ligamento_nao_abre_a_barra(self):
         for cru in ("false", "0", "nao", "off", "", "x"):

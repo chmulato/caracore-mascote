@@ -1,23 +1,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
-"""Camada de mensageria do Gaspar 2.0 (Fase Alpha).
+"""Camada de mensageria do Gaspar 2.0.
 
-Aqui nasce o barramento local que o PDV e o Hub vao compartilhar. Os produtos
-clientes nao importam codigo deste pacote: eles escrevem na API local do
-Gaspar, que e a unica dona da fila.
+O Gaspar e a unica dona da fila. As aplicacoes clientes nao importam codigo
+deste pacote: elas escrevem na porta local (``/v2/mensagem``), autenticadas por
+uma credencial propria.
 
-A Fase Alpha entrega quatro pecas:
+Pecas:
 
-- contrato local autenticado em ``/v2``;
-- fila SQLite isolada por origem (``PDV`` ou ``HUB``);
-- credenciais separadas por origem;
+- porta unica autenticada em ``/v2``;
+- fila SQLite isolada por cliente;
+- credenciais separadas por cliente;
 - interface ``SmsTransportDriver`` para os motoristas de envio.
 
-Os motoristas reais (celular na rede local, ponte por e-mail e modem USB)
-chegam nas fases seguintes. Nada aqui envia SMS de verdade.
+O fluxo e unidirecional: sai do Gaspar e vai para o Gasparzinho, que dispara o
+SMS. Nao ha resposta de cliente nem comprovante de entrega.
 """
 
 from __future__ import annotations
 
-PHASE = "alpha"
+PHASE = "2.0"

@@ -3,11 +3,9 @@
 
 """Testes da fabrica de motoristas e dos ajustes que moram no ``messaging.json``.
 
-A Onda B6-A e a primeira vez em que o produto monta um motorista a partir do
-arquivo: antes, so os testes construiam ``EmailBridgeDriver`` e
-``AndroidLanTransportDriver``. Nada aqui abre conexao com caixa postal, celular ou
-porta serie - o que se prova e que o nome escolhido vira objeto, que segredo so
-entra no arquivo selado e que o que da errado fica com um motivo dito no log.
+Nada aqui abre conexao com caixa postal, celular ou porta serie - o que se prova
+e que o nome escolhido vira objeto, que segredo so entra no arquivo selado e que
+o que da errado fica com um motivo dito no log.
 """
 
 from __future__ import annotations
@@ -24,7 +22,6 @@ from gaspar.messaging.transports import TransportRegistry
 from gaspar.messaging.transports.android_lan import NOME_MOTORISTA as NOME_ANDROID_LAN
 from gaspar.messaging.transports.android_lan import AndroidLanTransportDriver, LanSettings
 from gaspar.messaging.transports.factory import (
-    ARQUIVO_ESTADO_EMAIL,
     MotoristaNaoMontavel,
     construir,
     email_fallback_autorizado,
@@ -41,10 +38,8 @@ from gaspar.sms import e2e
 NOME_EMAIL = EmailBridgeDriver.name
 
 SEGREDO = "segredo-do-pareamento-que-nao-pode-sair-do-envelope"
-CHAVE_HUB = "segredo-proprio-do-hub-32-bytes"
-#: chaves da ponte de e-mail no formato que o contrato pede: base64 de 32 bytes
-CHAVE_B64_PDV = base64.b64encode(b"P" * 32).decode("ascii")
-CHAVE_B64_HUB = base64.b64encode(b"H" * 32).decode("ascii")
+#: chave da ponte de e-mail no formato que o contrato pede: base64 de 32 bytes
+CHAVE_B64 = base64.b64encode(b"P" * 32).decode("ascii")
 SENCA = "senha-de-app-da-caixa-da-loja"
 NUMERO = "11988887777"
 CONTEUDO = "Seu pedido 771 ficou pronto."
@@ -67,9 +62,9 @@ class BaseComCofre(unittest.TestCase):
 class FabricaDeMotoristasTests(BaseComCofre):
     def test_cada_nome_da_casa_monta_o_motorista_correspondente(self):
         montados = {
-            NOME_EMAIL: construir(NOME_EMAIL, {}, vault=self.vault, home=self.home),
-            NOME_ANDROID_LAN: construir(NOME_ANDROID_LAN, {}, vault=self.vault, home=self.home),
-            "loopback": construir("loopback", {}, vault=self.vault, home=self.home),
+            NOME_EMAIL: construir(NOME_EMAIL, {}, vault=self.vault),
+            NOME_ANDROID_LAN: construir(NOME_ANDROID_LAN, {}, vault=self.vault),
+            "loopback": construir("loopback", {}, vault=self.vault),
         }
         self.assertEqual(
             (EmailBridgeDriver, AndroidLanTransportDriver, LoopbackTransportDriver),
@@ -81,30 +76,30 @@ class FabricaDeMotoristasTests(BaseComCofre):
         """Escolher o meio nao e ligar nada: quem liga e o ajuste dentro do bloco."""
         for nome in (NOME_EMAIL, NOME_ANDROID_LAN):
             with self.subTest(nome=nome):
-                driver = construir(nome, None, vault=self.vault, home=self.home)
+                driver = construir(nome, None, vault=self.vault)
                 health = driver.health()
                 self.assertFalse(health.available, driver.describe())
                 self.assertTrue(health.reason)
 
     def test_o_meio_de_bancada_nao_precisa_de_bloco(self):
         """loopback existe para provar a fila sem meio fisico: nasce disponivel."""
-        driver = construir("loopback", None, vault=self.vault, home=self.home)
+        driver = construir("loopback", None, vault=self.vault)
         self.assertTrue(driver.health().available)
         self.assertEqual("loopback-0", driver.device_id)
 
     def test_bloco_torto_nao_derruba_a_fabrica(self):
         for corpo in (None, [], "texto", 7, {"desconhecido": {"aninhado": [1, 2]}}):
             with self.subTest(corpo=repr(corpo)):
-                self.assertIsNotNone(construir("loopback", corpo, vault=self.vault, home=self.home))
+                self.assertIsNotNone(construir("loopback", corpo, vault=self.vault))
 
     def test_meio_sem_codigo_tem_motivo_especifico(self):
         with self.assertRaises(MotoristaNaoMontavel) as erro:
-            construir("usb_modem", {}, vault=self.vault, home=self.home)
+            construir("usb_modem", {}, vault=self.vault)
         self.assertIn("ainda nao foi escrito", str(erro.exception))
 
     def test_nome_inventado_recusa_e_diz_o_que_existe(self):
         with self.assertRaises(MotoristaNaoMontavel) as erro:
-            construir("bluetooth-fax", {}, vault=self.vault, home=self.home)
+            construir("bluetooth-fax", {}, vault=self.vault)
         motivo = str(erro.exception)
         self.assertIn("meio desconhecido", motivo)
         for nome in nomes_disponiveis():
@@ -112,7 +107,7 @@ class FabricaDeMotoristasTests(BaseComCofre):
 
     def test_nome_vazio_recusa_em_vez_de_montar_qualquer_coisa(self):
         with self.assertRaises(MotoristaNaoMontavel):
-            construir("   ", {}, vault=self.vault, home=self.home)
+            construir("   ", {}, vault=self.vault)
 
 
 class SegredoSeladoTests(BaseComCofre):
@@ -121,58 +116,49 @@ class SegredoSeladoTests(BaseComCofre):
             "ligada": True,
             "host": "192.168.0.40",
             "segredo_sealed": self.selar(SEGREDO),
-            "segredos_por_origem_sealed": {"HUB": self.selar(CHAVE_HUB)},
         }
-        driver = construir(NOME_ANDROID_LAN, bloco, vault=self.vault, home=self.home)
+        driver = construir(NOME_ANDROID_LAN, bloco, vault=self.vault)
         self.assertEqual(SEGREDO, driver.settings.segredo)
-        self.assertEqual({"HUB": CHAVE_HUB}, driver.settings.segredos_por_origem)
-        self.assertEqual(SEGREDO, driver.settings.segredo_para("PDV"))
-        self.assertEqual(CHAVE_HUB, driver.settings.segredo_para("HUB"))
+        self.assertEqual("192.168.0.40", driver.settings.host)
+        self.assertNotIn("segredo_sealed", driver.settings.to_dict())
 
-    def test_as_chaves_da_ponte_por_origem_seladas_abrem_so_na_maquina(self):
+    def test_a_chave_da_ponte_selada_abre_so_na_maquina(self):
         bloco = {
             "enabled": True,
-            "fora_do_alcance": True,
             "user": "loja@example.invalid",
             "password_sealed": self.selar(SENCA),
+            "bridge_key_sealed": self.selar(CHAVE_B64),
             "smtp_host": "smtp.example.invalid",
-            "bridge_keys_sealed": {"PDV": self.selar(CHAVE_B64_PDV), "HUB": self.selar(CHAVE_B64_HUB)},
         }
-        driver = construir(NOME_EMAIL, bloco, vault=self.vault, home=self.home)
-        self.assertEqual(bloco["bridge_keys_sealed"]["PDV"], driver.settings.chave_selada_para("PDV"))
-        self.assertEqual(bloco["bridge_keys_sealed"]["HUB"], driver.settings.chave_selada_para("HUB"))
-        self.assertEqual(b"P" * 32, driver._chave("PDV"))
-        self.assertEqual(b"H" * 32, driver._chave("hub"), "a origem do arquivo pode vir minuscula")
+        driver = construir(NOME_EMAIL, bloco, vault=self.vault)
+        self.assertEqual(bloco["password_sealed"], driver.settings.password_sealed)
+        self.assertEqual(SENCA, self.vault.open(driver.settings.password_sealed))
+        self.assertEqual(CHAVE_B64, self.vault.open(driver.settings.bridge_key_sealed))
         vitrine = json.dumps(driver.describe(), ensure_ascii=False)
-        for texto in (CHAVE_B64_PDV, CHAVE_B64_HUB, SENCA):
+        for texto in (CHAVE_B64, SENCA, bloco["password_sealed"], bloco["bridge_key_sealed"]):
             self.assertNotIn(texto, vitrine)
-        for selo in bloco["bridge_keys_sealed"].values():
-            self.assertNotIn(selo, vitrine)
 
     def test_o_segredo_aparece_como_presenca_nunca_como_texto(self):
         bloco = {"ligada": True, "segredo_sealed": self.selar(SEGREDO)}
-        driver = construir(NOME_ANDROID_LAN, bloco, vault=self.vault, home=self.home)
-        vitrine = json.dumps(driver.describe(), ensure_ascii=False)
-        self.assertTrue(vitrine)
+        driver = construir(NOME_ANDROID_LAN, bloco, vault=self.vault)
+        vitrine = json.dumps(driver.settings.to_dict(), ensure_ascii=False)
+        self.assertIn('"pareado": true', vitrine)
         self.assertNotIn(SEGREDO, vitrine)
         self.assertNotIn(bloco["segredo_sealed"], vitrine)
 
     def test_segredo_em_claro_no_arquivo_e_recusado_e_nao_ecoado(self):
         for nome, campo, valor in (
             (NOME_ANDROID_LAN, "segredo", SEGREDO),
-            (NOME_ANDROID_LAN, "segredos_por_origem", {"PDV": SEGREDO}),
             (NOME_EMAIL, "password", SENCA),
             (NOME_EMAIL, "bridge_key", "chave-da-ponte-em-claro"),
-            (NOME_EMAIL, "bridge_keys", {"PDV": SEGREDO}),
         ):
             with self.subTest(nome=nome, campo=campo):
                 with self.assertRaises(MotoristaNaoMontavel) as erro:
-                    construir(nome, {campo: valor}, vault=self.vault, home=self.home)
+                    construir(nome, {campo: valor}, vault=self.vault)
                 motivo = str(erro.exception)
                 self.assertIn(campo, motivo)
                 self.assertIn(f"{campo}_sealed", motivo)
-                texto = valor if isinstance(valor, str) else SEGREDO
-                self.assertNotIn(texto, motivo)
+                self.assertNotIn(valor, motivo)
 
     def test_selo_de_outra_maquina_recusa_sem_estourar_a_barra(self):
         blob = self.outro_cofre().seal(SEGREDO)
@@ -206,36 +192,14 @@ class SegredoSeladoTests(BaseComCofre):
         driver = construir(NOME_ANDROID_LAN, relido.settings_for(NOME_ANDROID_LAN), vault=self.vault)
         self.assertEqual(SEGREDO, driver.settings.segredo)
 
-
-class EstadoDaPonteDeEmailTests(BaseComCofre):
-    def test_sem_caminho_dito_o_estado_vai_para_a_pasta_de_dados(self):
-        driver = construir(NOME_EMAIL, {"enabled": True}, vault=self.vault, home=self.home)
-        self.assertEqual(self.home / ARQUIVO_ESTADO_EMAIL, Path(driver.settings.state_path))
-        self.assertEqual(self.home / ARQUIVO_ESTADO_EMAIL, Path(driver.estado.path))
-
-    def test_caminho_dito_no_arquivo_e_respeitado(self):
-        alvo = self.home / "outra-pasta" / "ponte.state"
-        driver = construir(
-            NOME_EMAIL,
-            {"enabled": True, "state_path": str(alvo)},
-            vault=self.vault,
-            home=self.home,
-        )
-        self.assertEqual(alvo, Path(driver.settings.state_path))
-
-    def test_sem_pasta_de_dados_nenhum_caminho_e_inventado(self):
-        driver = construir(NOME_EMAIL, {"enabled": True}, vault=self.vault, home=None)
-        self.assertEqual("", driver.settings.state_path)
-        self.assertIsNone(driver.estado.path)
-
     def test_montar_a_ponte_nao_escreve_nem_abre_conexao(self):
         antes = sorted(p.name for p in self.home.iterdir())
-        construir(NOME_EMAIL, {"enabled": True}, vault=self.vault, home=self.home)
+        construir(NOME_EMAIL, {"enabled": True}, vault=self.vault)
         self.assertEqual(antes, sorted(p.name for p in self.home.iterdir()))
 
 
 class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
-    def test_escolha_por_origem_e_ajustes_por_motorista_sobrevivem_ao_arquivo(self):
+    def test_escolha_por_cliente_e_ajustes_por_motorista_sobrevivem_ao_arquivo(self):
         config = MessagingConfig(
             enabled=True,
             transports={"PDV": NOME_ANDROID_LAN, "HUB": NOME_EMAIL},
@@ -253,49 +217,37 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         self.assertEqual("loja@caracore.com.br", relido.settings_for(NOME_EMAIL)["user"])
         self.assertEqual((NOME_ANDROID_LAN, NOME_EMAIL), relido.meios_citados)
 
-    def test_meio_citado_so_por_frente_somente_leitura_nao_e_montado(self):
-        """INK e CSO ficam na base, mas nao levantam motorista nesta versao."""
+    def test_cliente_novo_escolhe_meio_sem_lista_fixa_de_produtos(self):
         config = MessagingConfig(
             enabled=True,
-            transports={"PDV": NOME_ANDROID_LAN, "INK": NOME_EMAIL, "CSO": NOME_EMAIL},
-            transport_settings={NOME_ANDROID_LAN: {"ligada": True}},
+            transports={"PDV": NOME_ANDROID_LAN, "INK": NOME_EMAIL, "cso": NOME_EMAIL},
         )
-        self.assertEqual((NOME_ANDROID_LAN,), config.meios_citados)
-        registry = TransportRegistry()
-        self.assertEqual(
-            [NOME_ANDROID_LAN], montar_registry(registry, config, vault=self.vault, home=self.home)
-        )
-        self.assertIsNone(registry.driver_named(NOME_EMAIL))
+        self.assertEqual(("INK", "PDV", "cso"), config.clientes_com_transporte)
+        self.assertEqual((NOME_ANDROID_LAN, NOME_EMAIL), config.meios_citados)
 
-    def test_duas_origens_no_mesmo_motorista_compartilham_uma_soa_caixa(self):
-        """Um bloco por nome e o desenho que impede dois cursores sobre a mesma caixa.
-
-        Se os ajustes fossem por origem, PDV e Hub na mesma caixa postal teriam dois
-        motores lendo a mesma fila de recados - cada um consumiria os do vizinho.
-        """
+    def test_duas_origens_no_mesmo_motorista_compartilham_uma_so_caixa(self):
+        """Um bloco por nome: quem escolhe o mesmo meio usa o mesmo motorista."""
         config = MessagingConfig(
             enabled=True,
             transports={"PDV": NOME_EMAIL, "HUB": NOME_EMAIL},
             transport_settings={NOME_EMAIL: {"enabled": True, "user": "loja@caracore.com.br"}},
         )
         registry = TransportRegistry()
-        self.assertEqual([NOME_EMAIL], montar_registry(registry, config, vault=self.vault, home=self.home))
+        self.assertEqual([NOME_EMAIL], montar_registry(registry, config, vault=self.vault))
         registry.bind("PDV", NOME_EMAIL)
         registry.bind("HUB", NOME_EMAIL)
         self.assertIs(registry.driver_for("PDV"), registry.driver_for("HUB"))
-        self.assertIs(registry.driver_for("PDV").estado, registry.driver_for("HUB").estado)
 
-    def test_wifi_monta_email_de_reserva_so_com_consentimento_e_caixa_de_entrada(self):
+    def test_wifi_monta_email_de_reserva_so_com_consentimento_e_caixa_completa(self):
         config = MessagingConfig(
             enabled=True,
             transports={"PDV": NOME_ANDROID_LAN},
             transport_settings={
                 NOME_EMAIL: {
                     "enabled": True,
-                    "fora_do_alcance": True,
                     "user": "loja@example.invalid",
                     "password_sealed": self.selar(SENCA),
-                    "bridge_key_sealed": self.selar("chave-da-ponte"),
+                    "bridge_key_sealed": self.selar(CHAVE_B64),
                     "smtp_host": "smtp.example.invalid",
                     "imap_host": "imap.example.invalid",
                 },
@@ -307,76 +259,30 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         self.assertTrue(email_fallback_autorizado(config))
         self.assertEqual(
             [NOME_ANDROID_LAN, NOME_EMAIL],
-            montar_registry(registry, config, vault=self.vault, home=self.home),
+            montar_registry(registry, config, vault=self.vault),
         )
         self.assertIsInstance(registry.driver_named(NOME_EMAIL), EmailBridgeDriver)
-        self.assertIsNone(registry.driver_for("PDV"), "montar nao troca a origem escolhida")
+        self.assertIsNone(registry.driver_for("PDV"), "montar nao troca o cliente escolhido")
 
-    def test_wifi_monta_email_de_reserva_so_com_chaves_por_origem_sem_a_unica(self):
-        bloco = {
-            "enabled": True,
-            "fora_do_alcance": True,
-            "user": "loja@example.invalid",
-            "password_sealed": self.selar(SENCA),
-            "smtp_host": "smtp.example.invalid",
-            "imap_host": "imap.example.invalid",
-            "bridge_keys_sealed": {"PDV": self.selar(CHAVE_B64_PDV), "HUB": self.selar(CHAVE_B64_HUB)},
-        }
-        config = MessagingConfig(
-            enabled=True, transports={"PDV": NOME_ANDROID_LAN}, transport_settings={NOME_EMAIL: bloco}
-        )
-        registry = TransportRegistry()
-
-        self.assertTrue(
-            email_fallback_autorizado(config),
-            "quem segregou PDV e HUB nao declara a chave unica de jeito nenhum",
-        )
-        self.assertIn(NOME_EMAIL, montar_registry(registry, config, vault=self.vault, home=self.home))
-        driver = registry.driver_named(NOME_EMAIL)
-        self.assertEqual(b"P" * 32, driver._chave("PDV"))
-        self.assertEqual(b"H" * 32, driver._chave("HUB"))
-
-    def test_email_de_reserva_recusa_o_bloco_com_mapa_de_chaves_vazio(self):
-        for mapa in ({}, {"INK": "   "}, "nao-e-mapa"):
-            with self.subTest(mapa=str(mapa)):
+    def test_wifi_nao_monta_email_de_reserva_sem_autorizacao_ou_incompleto(self):
+        for bloco in (
+            {"enabled": False, "user": "loja@example.invalid", "password_sealed": "x",
+             "bridge_key_sealed": "y", "smtp_host": "smtp.example.invalid"},
+            {"enabled": True, "user": "loja@example.invalid", "password_sealed": "x",
+             "bridge_key_sealed": "y"},
+        ):
+            with self.subTest(bloco=bloco):
                 config = MessagingConfig(
                     enabled=True,
                     transports={"PDV": NOME_ANDROID_LAN},
-                    transport_settings={
-                        NOME_EMAIL: {
-                            "enabled": True,
-                            "fora_do_alcance": True,
-                            "user": "loja@example.invalid",
-                            "password_sealed": self.selar(SENCA),
-                            "smtp_host": "smtp.example.invalid",
-                            "imap_host": "imap.example.invalid",
-                            "bridge_keys_sealed": mapa,
-                        }
-                    },
+                    transport_settings={NOME_EMAIL: bloco},
                 )
+                registry = TransportRegistry()
                 self.assertFalse(email_fallback_autorizado(config))
-
-    def test_wifi_nao_monta_email_de_reserva_sem_autorizacao_ou_leitura(self):
-        config = MessagingConfig(
-            enabled=True,
-            transports={"PDV": NOME_ANDROID_LAN},
-            transport_settings={
-                NOME_EMAIL: {
-                    "enabled": True,
-                    "fora_do_alcance": True,
-                    "user": "loja@example.invalid",
-                    "password_sealed": self.selar(SENCA),
-                    "bridge_key_sealed": self.selar("chave-da-ponte"),
-                    "smtp_host": "smtp.example.invalid",
-                }
-            },
-        )
-        registry = TransportRegistry()
-        self.assertFalse(email_fallback_autorizado(config))
-        self.assertEqual(
-            [NOME_ANDROID_LAN],
-            montar_registry(registry, config, vault=self.vault, home=self.home),
-        )
+                self.assertEqual(
+                    [NOME_ANDROID_LAN],
+                    montar_registry(registry, config, vault=self.vault),
+                )
 
     def test_bloco_fora_de_objeto_e_descartado_na_leitura(self):
         config = MessagingConfig(
@@ -415,8 +321,6 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         Vale como trava do documento. Se um campo mudar de nome, o exemplo publicado
         deixa de montar e este caso fica vermelho antes do manual enganar alguem.
         """
-        from gaspar.sms import e2e
-
         _, publica = e2e.generate_keypair()
         chave_celular = base64.b64encode(publica).decode("ascii")
         arquivo = self.home / "messaging.json"
@@ -434,18 +338,13 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
                         },
                         NOME_EMAIL: {
                             "enabled": True,
-                            "fora_do_alcance": True,
                             "smtp_host": "smtp.exemplo.com.br",
                             "smtp_port": 465,
                             "smtp_security": "ssl",
                             "user": "balcao@exemplo.com.br",
                             "password_sealed": self.vault.seal(SENCA),
                             "imap_host": "imap.exemplo.com.br",
-                            "bridge_key_sealed": self.vault.seal("chave-da-ponte"),
-                            "bridge_keys_sealed": {
-                                "PDV": self.vault.seal(CHAVE_B64_PDV),
-                                "HUB": self.vault.seal(CHAVE_B64_HUB),
-                            },
+                            "bridge_key_sealed": self.vault.seal(CHAVE_B64),
                         },
                     },
                 }
@@ -459,7 +358,7 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
         registry = TransportRegistry()
         self.assertEqual(
             [NOME_ANDROID_LAN, NOME_EMAIL],
-            montar_registry(registry, config, vault=self.vault, home=self.home),
+            montar_registry(registry, config, vault=self.vault),
         )
         registry.bind("PDV", NOME_ANDROID_LAN)
         registry.bind("HUB", NOME_EMAIL)
@@ -470,23 +369,16 @@ class AjustesPorMotoristaNoArquivoTests(BaseComCofre):
 
         caixa = registry.driver_for("HUB")
         self.assertIsInstance(caixa, EmailBridgeDriver)
-        self.assertTrue(caixa.settings.fora_do_alcance, "o exemplo do manual e que arma a saida")
         self.assertTrue(caixa.health().available, caixa.health().reason)
-        self.assertEqual(str(self.home / ARQUIVO_ESTADO_EMAIL), caixa.settings.state_path)
-        self.assertFalse((self.home / ARQUIVO_ESTADO_EMAIL).exists())
-        #: os dois formatos de chave convivem no mesmo bloco, e o mapa por origem vence
-        self.assertEqual(b"H" * 32, caixa._chave("HUB"), "o mapa por origem vence a chave unica")
-        self.assertEqual(
-            "chave-da-ponte", self.vault.open(caixa.settings.chave_selada_para("INK")),
-            "origem sem chave propria cai na chave unica",
-        )
+        self.assertEqual(CHAVE_B64, self.vault.open(caixa.settings.bridge_key_sealed))
 
         #: o exemplo nao pede segredo em claro, e o arquivo continua so com selos
         gravado = arquivo.read_text(encoding="utf-8")
-        for segredo in (SEGREDO, SENCA, "chave-da-ponte"):
+        for segredo in (SEGREDO, SENCA):
             self.assertNotIn(segredo, gravado)
         self.assertIn("segredo_sealed", gravado)
         self.assertIn("password_sealed", gravado)
+        self.assertIn("bridge_key_sealed", gravado)
 
 
 class LanSettingsDoArquivoTests(unittest.TestCase):
@@ -512,7 +404,7 @@ class ServicoMontaOsMeiosTests(BaseComCofre):
         kwargs.setdefault("on_log", lambda _texto: None)
         return MessagingService(config, home=self.home, **kwargs)
 
-    def test_motor_desligado_nao_monta_nem_escreve_estado(self):
+    def test_motor_desligado_nao_monta_nada(self):
         config = MessagingConfig(
             enabled=False,
             transports={"PDV": NOME_EMAIL},
@@ -521,10 +413,9 @@ class ServicoMontaOsMeiosTests(BaseComCofre):
         service = self.service(config)
         self.addCleanup(service.close)
         self.assertEqual([], service.registry.names())
-        self.assertFalse((self.home / ARQUIVO_ESTADO_EMAIL).exists())
         self.assertFalse(service.start(start_round=False, open_port=False))
 
-    def test_motor_ligado_monta_o_que_as_origens_escolheram(self):
+    def test_motor_ligado_monta_o_que_os_clientes_escolheram(self):
         logs: list[str] = []
         config = MessagingConfig(
             enabled=True,
@@ -547,14 +438,14 @@ class ServicoMontaOsMeiosTests(BaseComCofre):
         self.addCleanup(service.close)
         service.start(start_round=False, open_port=False)
         message, _ = service.store.enqueue(
-            origem="PDV", external_id="venda-9", recipient=NUMERO, text=CONTEUDO
+            cliente="PDV", external_id="venda-9", recipient=NUMERO, text=CONTEUDO
         )
         self.assertEqual(1, service.dispatcher.run_once())
         motorista = service.registry.driver_for("PDV")
         self.assertEqual([message.id], [ped.id for ped in motorista.submitted])
         self.assertEqual(STATUS_ENVIADO, service.store.get("PDV", message.id).status)
 
-    def test_um_bloco_recusado_nao_tira_a_origem_vizinha_do_ar(self):
+    def test_um_bloco_recusado_nao_tira_o_cliente_vizinho_do_ar(self):
         logs: list[str] = []
         config = MessagingConfig(
             enabled=True,
@@ -579,4 +470,7 @@ class ServicoMontaOsMeiosTests(BaseComCofre):
         self.addCleanup(service.close)
         self.assertTrue(service.start(start_round=False, open_port=False))
         self.assertEqual(["loopback"], service.registry.names())
-        self.assertFalse((self.home / ARQUIVO_ESTADO_EMAIL).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

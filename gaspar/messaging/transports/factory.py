@@ -3,33 +3,28 @@
 
 """A fabrica que transforma o ``messaging.json`` em motoristas vivos.
 
-Ate aqui, nenhum codigo do produto construia um motorista: a fila sabia o nome
-escolhido por origem, mas nao tinha como montar o que existia por traz do nome.
-Esta pagina fecha esse buraco e concentra as regras que precisam ficar juntas:
+A fila sabe o nome do meio escolhido para cada cliente, mas nao tem como montar
+o que existe por traz do nome. Esta pagina fecha esse buraco e concentra duas
+regras:
 
-* **o que tem codigo**: os nomes que a fabrica sabe montar. ``usb_modem`` ja tem
-  nome na RFC, mas ainda nao tem motorista, e recusa com esse motivo em vez de um
-  generico;
-* **o que nao pode ir em claro**: a senha da caixa postal e o segredo do pareamento
-  entram no arquivo selados pelo cofre da fila (``Vault.seal``). Achando texto
-  aberto no bloco, o motorista nao e montado e a origem fica desligada - aceitar
-  em claro sem reclamar seria o caminho para o segredo morar para sempre no disco;
-* **onde a ponte guarda o que aprendeu**: sem caminho dito no arquivo, o estado da
-  ponte de e-mail vai para a pasta de dados do mascote, nunca para o diretorio de
-  trabalho de quem abriu o Gaspar.
+* **o que tem codigo**: os nomes que a fabrica sabe montar. Um nome sem codigo
+  recusa com esse motivo em vez de um generico;
+* **o que nao pode ir em claro**: a senha da caixa postal e o segredo do
+  pareamento entram no arquivo selados pelo cofre da fila (``Vault.seal``).
+  Achando texto aberto no bloco, o motorista nao e montado e o cliente fica
+  desligado - aceitar em claro sem reclamar seria o caminho para o segredo morar
+  para sempre no disco.
 
 Nada aqui abre conexao: montar e ler ajuste e abrir selo. A rede aparece quando a
-fila pede um envio. O e-mail tambem pode ser montado como reserva do Wi-Fi,
-mas apenas com a caixa ligada, consentimento explicito e servidor de entrada.
+fila pede um envio. O e-mail pode ser montado como reserva do celular, desde que a
+caixa esteja ligada e completa.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Callable
 
 from gaspar.messaging.errors import MessagingError, StorageError
-from gaspar.messaging.model import origem_somente_leitura
 from gaspar.messaging.transport import SmsTransportDriver
 from gaspar.messaging.vault import Vault
 
@@ -42,9 +37,6 @@ from .smtp_email import EmailBridgeDriver, EmailSettings
 NOME_LOOPBACK = LoopbackTransportDriver.name
 NOME_EMAIL = EmailBridgeDriver.name
 
-#: o arquivo de ajustes do estado da ponte de e-mail, quando o bloco nao diz onde
-ARQUIVO_ESTADO_EMAIL = "bridge-smtp.state"
-
 #: nomes que a RFC ja anunciava, mas que ainda nao tem codigo para montar
 MEIOS_SEM_CODIGO: dict[str, str] = {
     "usb_modem": "o motorista do modem USB ainda nao foi escrito",
@@ -52,16 +44,13 @@ MEIOS_SEM_CODIGO: dict[str, str] = {
 
 #: campos que so podem aparecer no arquivo com o sufixo ``_sealed``
 CAMPOS_EM_CLARO: dict[str, tuple[str, ...]] = {
-    NOME_ANDROID_LAN: ("segredo", "segredos_por_origem"),
-    NOME_EMAIL: ("password", "bridge_key", "bridge_keys"),
+    NOME_ANDROID_LAN: ("segredo",),
+    NOME_EMAIL: ("password", "bridge_key"),
 }
 
 #: motorista -> {campo selado no arquivo -> campo aberto no objeto em memoria}
 CAMPOS_SELADOS: dict[str, dict[str, str]] = {
-    NOME_ANDROID_LAN: {
-        "segredo_sealed": "segredo",
-        "segredos_por_origem_sealed": "segredos_por_origem",
-    },
+    NOME_ANDROID_LAN: {"segredo_sealed": "segredo"},
 }
 
 #: o que a fabrica monta, em ordem para caber em uma frase de ajuda
@@ -76,13 +65,7 @@ def nomes_disponiveis() -> tuple[str, ...]:
     return NOMES_MONTAVEIS
 
 
-def construir(
-    nome: str,
-    ajustes: object = None,
-    *,
-    vault: Vault | None = None,
-    home: Path | str | None = None,
-) -> SmsTransportDriver:
+def construir(nome: str, ajustes: object = None, *, vault: Vault | None = None) -> SmsTransportDriver:
     """Monta um motorista a partir do bloco de ajustes dele no arquivo.
 
     Os ajustes vem como vieram do ``messaging.json``: o que a fabrica nao conhece
@@ -95,7 +78,7 @@ def construir(
     if nome == NOME_LOOPBACK:
         return _montar_loopback(corpo)
     if nome == NOME_EMAIL:
-        return _montar_email(corpo, vault=vault, home=home)
+        return _montar_email(corpo, vault=vault)
     if nome == NOME_ANDROID_LAN:
         return _montar_android_lan(corpo, vault=vault)
     ajuda = ", ".join(NOMES_MONTAVEIS)
@@ -107,19 +90,17 @@ def montar_registry(
     config: object,
     *,
     vault: Vault | None = None,
-    home: Path | str | None = None,
     log: Callable[[str], None] | None = None,
 ) -> list[str]:
-    """Registra todo motorista que alguma origem escolheu. Retorna os nomes montados.
+    """Registra todo motorista que algum cliente escolheu. Retorna os nomes montados.
 
-    Um bloco recusado nao derruba a barra: o motorista fica de fora, a origem que o
-    escolheu fica desligada e o motivo vai para o log. Assim um erro de digitacao no
-    arquivo do Hub nao tira o PDV do ar.
+    Um bloco recusado nao derruba a barra: o motorista fica de fora, o cliente que o
+    escolheu fica desligado e o motivo vai para o log.
     """
     citados = {
         nome
-        for origem, nome in (getattr(config, "transports", {}) or {}).items()
-        if str(nome or "").strip() and not origem_somente_leitura(origem)
+        for nome in (getattr(config, "transports", {}) or {}).values()
+        if str(nome or "").strip()
     }
     if email_fallback_autorizado(config):
         citados.add(NOME_EMAIL)
@@ -129,7 +110,7 @@ def montar_registry(
             continue
         ajustes = getattr(config, "settings_for", dict)(nome)
         try:
-            registry.register(construir(nome, ajustes, vault=vault, home=home))
+            registry.register(construir(nome, ajustes, vault=vault))
         except MotoristaNaoMontavel as exc:
             _logar(log, f"meio '{nome}' nao montado: {str(exc)[:220]}")
             continue
@@ -138,47 +119,16 @@ def montar_registry(
 
 
 def email_fallback_autorizado(config: object) -> bool:
-    """O e-mail so pode ser reserva de Wi-Fi com consentimento e entrada configurada."""
+    """O e-mail entra como reserva quando o bloco esta ligado e completo."""
     if not _as_bool(getattr(config, "enabled", False), False):
         return False
-    escolhas = getattr(config, "transports", {})
-    if not isinstance(escolhas, dict):
-        return False
-    usa_celular = any(
-        str(nome or "").strip() == NOME_ANDROID_LAN and not origem_somente_leitura(origem)
-        for origem, nome in escolhas.items()
-    )
-    if not usa_celular:
-        return False
     ajustes = getattr(config, "settings_for", dict)(NOME_EMAIL)
-    if not isinstance(ajustes, dict):
+    if not isinstance(ajustes, dict) or not _as_bool(ajustes.get("enabled"), False):
         return False
-    return (
-        _as_bool(ajustes.get("enabled"), False)
-        and _as_bool(ajustes.get("fora_do_alcance"), False)
-        and all(
-            str(ajustes.get(campo) or "").strip()
-            for campo in ("user", "password_sealed", "smtp_host")
-        )
-        and bloco_tem_chave_de_ponte(ajustes)
-        and bool(
-            str(ajustes.get("imap_host") or "").strip()
-            or str(ajustes.get("pop3_host") or "").strip()
-        )
+    return all(
+        str(ajustes.get(campo) or "").strip()
+        for campo in ("user", "password_sealed", "bridge_key_sealed", "smtp_host")
     )
-
-
-def bloco_tem_chave_de_ponte(ajustes: dict) -> bool:
-    """A chave unica ou ao menos uma por origem: o mesmo aceite que a ponte faz ao cifrar.
-
-    Quem segregou PDV e HUB nao declara ``bridge_key_sealed`` de jeito nenhum, entao
-    exigir o campo unico aqui desligaria a reserva de e-mail justamente na loja que
-    mais precisa dela.
-    """
-    if str(ajustes.get("bridge_key_sealed") or "").strip():
-        return True
-    selos = ajustes.get("bridge_keys_sealed")
-    return isinstance(selos, dict) and any(str(item or "").strip() for item in selos.values())
 
 
 # --------------------------------------------------------------------- internos
@@ -191,11 +141,9 @@ def _montar_loopback(corpo: dict) -> LoopbackTransportDriver:
     return LoopbackTransportDriver(device_id=dispositivo, available=disponivel)
 
 
-def _montar_email(corpo: dict, *, vault: Vault | None, home: Path | str | None) -> EmailBridgeDriver:
+def _montar_email(corpo: dict, *, vault: Vault | None) -> EmailBridgeDriver:
     recusar_segredo_em_claro(NOME_EMAIL, corpo)
     settings = EmailSettings.from_dict(corpo)
-    if not settings.state_path and home is not None:
-        settings.state_path = str(Path(home) / ARQUIVO_ESTADO_EMAIL)
     return EmailBridgeDriver(settings, vault=vault)
 
 
