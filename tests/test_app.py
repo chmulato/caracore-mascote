@@ -884,7 +884,7 @@ class IdiomaTests(PainelBase):
                 ". O que voce ja digitou continua guardado; complete e clique em Salvar de novo."
             )
         )
-        for termo in ("digite a senha de aplicativo", "escolha o provedor", "traga a chave da ponte"):
+        for termo in ("digite a senha de aplicativo", "eu procuro o servidor sozinho", "traga a chave da ponte"):
             self.assertIn(termo, texto)
 
         self.app.language_var.set(i18n.ROTULOS_DE_IDIOMA["en"])
@@ -1498,6 +1498,57 @@ class CaixaDeEmailTests(BaseDaBarra):
         self.assertEqual("smtp.gmail.com", campos["smtp_host"].get())
         self.assertEqual("imap.gmail.com", campos["imap_host"].get())
         self.assertEqual({}, self.app.messaging_config.settings_for(app_module.CANAL_EMAIL))
+
+    def test_digitou_gmail_a_caixa_procura_o_servidor_so_zinha(self):
+        campos = self.campos()
+        campos["user"].set("Loja@Gmail.com")
+        self.app._detectar_servidor_email()
+        self.assertEqual("smtp.gmail.com", campos["smtp_host"].get())
+        self.assertEqual("465", campos["smtp_port"].get())
+        self.assertEqual("imap.gmail.com", campos["imap_host"].get())
+        self.assertEqual("Gmail (Google)", self.app._email_provedor_var.get())
+        self.assertEqual("Servidor encontrado: Gmail (Google)", self.app._email_descoberta_var.get())
+
+    def test_dominio_desconhecido_avisa_para_abrir_as_opcoes_avancadas(self):
+        campos = self.campos()
+        campos["user"].set("loja@exemplo-dificil.test")
+        com_fila_imediata = (
+            mock.patch.object(
+                app_module.email_auto,
+                "descobrir",
+                return_value={"origem": "nenhuma", "provedor": "", "campos": {}},
+            ),
+            mock.patch.object(app_module.threading, "Thread", ExecucaoDireta),
+        )
+        with com_fila_imediata[0], com_fila_imediata[1]:
+            self.app._detectar_servidor_email()
+            self.pump()
+        self.assertIn("nao veio sozinho", self.app._email_descoberta_var.get())
+        self.assertEqual("smtps.uhserver.com", campos["smtp_host"].get())
+
+    def test_a_caixa_explica_o_fluxo_e_so_mostra_tres_perguntas(self):
+        janela = self.app._meios_window
+        vistos = []
+
+        def varrer(widget):
+            try:
+                texto = widget.cget("text")
+            except tk.TclError:
+                texto = ""
+            if isinstance(texto, str) and texto.strip():
+                vistos.append(texto)
+            for filho in widget.winfo_children():
+                varrer(filho)
+
+        varrer(janela)
+        self.assertTrue(
+            any("unica porta local" in texto for texto in vistos),
+            "a janela explica o fluxo em linguagem de loja",
+        )
+        avanco = self.app._email_avancado_frame
+        self.assertEqual("", avanco.winfo_manager())
+        tem_combobox = any(isinstance(filho, ttk.Combobox) for filho in avanco.winfo_children())
+        self.assertTrue(tem_combobox, "o seletor de provedor mora no avancado")
 
     def test_caixa_ligada_e_incompleta_guarda_e_mostra_o_proximo_passo(self):
         campos = self.campos()

@@ -17,7 +17,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 from . import COMPANY, __version__
-from . import autostart, updates
+from . import autostart, email_auto, updates
 from .config import (
     KEY_CHOICES,
     MAX_INTERVAL,
@@ -120,31 +120,10 @@ CIFRA_DOS_ROTULOS = {
 }
 ROTULO_DA_CIFRA = {valor: rotulo for rotulo, valor in CIFRA_DOS_ROTULOS.items()}
 
-#: o caminho feliz de cada provedor: a tela preenche os servidores por tras do nome
-PROVEDORES_DE_EMAIL: dict[str, dict[str, str]] = {
-    "Gmail (Google)": {
-        "smtp_host": "smtp.gmail.com",
-        "smtp_port": "465",
-        "smtp_security": "ssl",
-        "imap_host": "imap.gmail.com",
-        "imap_port": "993",
-    },
-    "UOL Host": {
-        "smtp_host": "smtps.uhserver.com",
-        "smtp_port": "465",
-        "smtp_security": "ssl",
-        "imap_host": "imap.uhserver.com",
-        "imap_port": "993",
-    },
-    "Outlook / Hotmail": {
-        "smtp_host": "smtp.office365.com",
-        "smtp_port": "587",
-        "smtp_security": "starttls",
-        "imap_host": "outlook.office365.com",
-        "imap_port": "993",
-    },
-}
-PROVEDOR_DE_FORA = "Outro provedor (preencher os servidores)"
+#: o caminho feliz de cada provedor vive em ``gaspar/email_auto.py`` (mesma fonte
+#: da autodescoberta); a tela so reusa a tabela
+PROVEDORES_DE_EMAIL: dict[str, dict[str, str]] = email_auto.PRESETS
+PROVEDOR_DE_FORA = email_auto.PROVEDOR_DE_FORA
 
 #: corte entre o painel compacto (tablet/celular: uma coluna) e o de mesa (duas
 #: colunas). Vem do grid do Bootstrap: abaixo de 768px tudo empilha, de 768px para
@@ -1851,14 +1830,17 @@ class GasparApp:
         self._meios_reflow(560)
 
     def _montar_caixa_de_email(self, quadro: ttk.Frame, definicao, guardados: dict) -> dict:
-        """A caixa de e-mail em cinco perguntas; o que e tecnico fica recolhido.
+        """A caixa de e-mail em tres perguntas; o servidor se descobre sozinho.
 
-        O lojista escolhe o provedor e a tela preenche os quatro campos de servidor;
-        porta e protecao ficam por tras do nome, nao como pergunta solta. A caixa
-        nasce com o provedor da casa quando ainda nao tem servidor gravado.
+        O lojista liga a caixa e digita e-mail e senha de aplicativo. O Gaspar
+        procura os servidores (provedores conhecidos, autoconfig do dominio, DNS)
+        e conta o resultado em uma linha. Porta, servidor e seletor de provedor
+        continuam existindo, recolhidos em opcoes avancadas: servem para
+        diagnostico e para o provedor que nao se descobre sozinho.
         """
         guardados = dict(guardados or {})
-        if not str(guardados.get("smtp_host") or "").strip():
+        servidor_guardado = bool(str(guardados.get("smtp_host") or "").strip())
+        if not servidor_guardado:
             guardados.update(PROVEDOR_DA_CASA)
         por_chave = {chave: (rotulo, tipo, padrao) for chave, rotulo, tipo, padrao in definicao}
         campos: dict[str, object] = {}
@@ -1867,25 +1849,33 @@ class GasparApp:
             rotulo, tipo, padrao = por_chave[chave]
             campos[chave] = self._campo_de_ajuste(quadro, linha, chave, rotulo, tipo, padrao, guardados)
             linha += 1
-        etiqueta_provedor = ttk.Label(quadro, text=t("canais.provedor_label"))
-        etiqueta_provedor.grid(row=linha, column=0, sticky=tk.W, pady=(5, 0))
-        if hasattr(self, "_meio_rotulos"):
-            self._meio_rotulos.append(etiqueta_provedor)
-        self._email_provedor_var = tk.StringVar(value=_provedor_guardado(guardados))
-        provedor = ttk.Combobox(
+        self._email_descoberta_var = tk.StringVar(value="")
+        descoberta = ttk.Label(
             quadro,
-            textvariable=self._email_provedor_var,
-            values=[*PROVEDORES_DE_EMAIL, PROVEDOR_DE_FORA],
-            state="readonly",
-            width=30,
+            textvariable=self._email_descoberta_var,
+            style="Hint.TLabel",
+            wraplength=540,
+            justify=tk.LEFT,
         )
-        provedor.grid(row=linha, column=1, sticky=tk.EW, padx=(8, 0), pady=(5, 0))
-        provedor.bind("<<ComboboxSelected>>", lambda _evento: self._aplicar_provedor_de_email())
+        descoberta.grid(row=linha, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
+        if hasattr(self, "_meio_rotulos"):
+            self._meio_rotulos.append(descoberta)
         linha += 1
-        for chave in ("smtp_host", "smtp_port", "imap_host", "imap_port"):
-            rotulo, tipo, padrao = por_chave[chave]
-            campos[chave] = self._campo_de_ajuste(quadro, linha, chave, rotulo, tipo, padrao, guardados)
-            linha += 1
+        como_funciona = ttk.Label(
+            quadro,
+            text=t("email.como.funciona"),
+            style="Hint.TLabel",
+            wraplength=540,
+            justify=tk.LEFT,
+        )
+        como_funciona.grid(row=linha, column=0, columnspan=2, sticky=tk.W, pady=(6, 0))
+        if hasattr(self, "_meio_rotulos"):
+            self._meio_rotulos.append(como_funciona)
+        linha += 1
+        for filho in quadro.grid_slaves(row=1, column=1):
+            if isinstance(filho, ttk.Entry):
+                filho.bind("<FocusOut>", lambda _evento: self._detectar_servidor_email())
+                filho.bind("<Return>", lambda _evento: self._detectar_servidor_email())
         self._email_avancado_botao = ttk.Button(
             quadro, text=t("canais.avancado_mostrar"), command=self._alternar_avancados_do_email
         )
@@ -1896,12 +1886,103 @@ class GasparApp:
         self._email_avancado_frame.grid(row=linha + 1, column=0, columnspan=2, sticky=tk.EW, pady=(6, 0))
         self._email_avancado_frame.grid_remove()
         self._email_avancado_frame.columnconfigure(1, weight=1)
-        for indice, chave in enumerate(("smtp_security", "queue_address", "bridge_key")):
+        avanco = 0
+        etiqueta_provedor = ttk.Label(self._email_avancado_frame, text=t("canais.provedor_label"))
+        etiqueta_provedor.grid(row=avanco, column=0, sticky=tk.W)
+        if hasattr(self, "_meio_rotulos"):
+            self._meio_rotulos.append(etiqueta_provedor)
+        self._email_provedor_var = tk.StringVar(value=_provedor_guardado(guardados))
+        provedor = ttk.Combobox(
+            self._email_avancado_frame,
+            textvariable=self._email_provedor_var,
+            values=[*PROVEDORES_DE_EMAIL, PROVEDOR_DE_FORA],
+            state="readonly",
+            width=30,
+        )
+        provedor.grid(row=avanco, column=1, sticky=tk.EW, padx=(8, 0))
+        provedor.bind("<<ComboboxSelected>>", lambda _evento: self._aplicar_provedor_de_email())
+        avanco += 1
+        for chave in ("smtp_host", "smtp_port", "imap_host", "imap_port"):
             rotulo, tipo, padrao = por_chave[chave]
             campos[chave] = self._campo_de_ajuste(
-                self._email_avancado_frame, indice, chave, rotulo, tipo, padrao, guardados
+                self._email_avancado_frame, avanco, chave, rotulo, tipo, padrao, guardados
             )
+            avanco += 1
+        for chave in ("smtp_security", "queue_address", "bridge_key"):
+            rotulo, tipo, padrao = por_chave[chave]
+            campos[chave] = self._campo_de_ajuste(
+                self._email_avancado_frame, avanco, chave, rotulo, tipo, padrao, guardados
+            )
+            avanco += 1
+        if not servidor_guardado and str(guardados.get("user") or "").strip():
+            self._detectar_servidor_email()
         return campos
+
+    def _set_email_descoberta(self, texto: str) -> None:
+        var = getattr(self, "_email_descoberta_var", None)
+        if var is not None:
+            try:
+                var.set(texto)
+            except tk.TclError:
+                pass
+
+    def _detectar_servidor_email(self) -> None:
+        """O e-mail digitado manda procurar os servidores: preset na hora, rede em fila.
+
+        Dominio conhecido nao toca a rede. O resto procura em linha separada, com
+        timeout curto: a janela nunca espera o provedor responder.
+        """
+        campos = self._meio_campos.get(CANAL_EMAIL) or {}
+        var = campos.get("user")
+        if var is None:
+            return
+        endereco = str(var.get()).strip().lower()
+        if not endereco:
+            return
+        dominio = email_auto.dominio_do_email(endereco)
+        if not dominio:
+            self._set_email_descoberta(t("email.invalido"))
+            return
+        nome = email_auto.provedor_por_dominio(dominio)
+        if nome:
+            self._aplicar_descoberta(endereco, {"origem": "preset", "provedor": nome, "campos": dict(email_auto.PRESETS[nome])})
+            return
+        self._set_email_descoberta(t("email.busca"))
+        threading.Thread(target=self._descobrir_email_em_fila, args=(endereco,), daemon=True).start()
+
+    def _descobrir_email_em_fila(self, endereco: str) -> None:
+        try:
+            resultado = email_auto.descobrir(endereco)
+        except Exception as exc:  # a descoberta nunca derruba o painel
+            self.ui(
+                self._set_email_descoberta,
+                t("email.nao_encontrado") + f" ({str(exc)[:60]})",
+            )
+            return
+        self.ui(self._aplicar_descoberta, endereco, resultado)
+
+    def _aplicar_descoberta(self, endereco: str, resultado: dict) -> None:
+        """Preenche os servidores encontrados e conta o resultado em linguagem de loja."""
+        campos = self._meio_campos.get(CANAL_EMAIL) or {}
+        var = campos.get("user")
+        if var is not None and str(var.get()).strip().lower() != endereco:
+            return
+        if str(resultado.get("origem") or "") == "nenhuma":
+            self._set_email_descoberta(t("email.nao_encontrado"))
+            return
+        corpo = resultado.get("campos") or {}
+        for chave in ("smtp_host", "smtp_port", "imap_host", "imap_port"):
+            alvo = campos.get(chave)
+            if alvo is not None and corpo.get(chave):
+                alvo.set(str(corpo[chave]))
+        cifra = campos.get("smtp_security")
+        if cifra is not None and corpo.get("smtp_security"):
+            cifra.set(ROTULO_DA_CIFRA.get(corpo["smtp_security"], CIFRAS_OFERECIDAS[0]))
+        provedor = str(resultado.get("provedor") or "")
+        escolha = getattr(self, "_email_provedor_var", None)
+        if escolha is not None and provedor in PROVEDORES_DE_EMAIL:
+            escolha.set(provedor)
+        self._set_email_descoberta(t("email.encontrado", provedor=provedor))
 
     def _alternar_avancados_do_email(self) -> None:
         """Mostra ou recolhe o bloco tecnico sem perder o que ja estava digitado."""
@@ -1930,6 +2011,7 @@ class GasparApp:
                 variavel.set(ROTULO_DA_CIFRA.get(valor, CIFRAS_OFERECIDAS[0]))
             else:
                 variavel.set(valor)
+        self._set_email_descoberta(t("email.encontrado", provedor=str(self._email_provedor_var.get())))
 
     def _proximo_passo_da_caixa(self, bloco: dict | None) -> str:
         """A caixa ligada e incompleta: diz o proximo passo, sem bloquear o salvamento."""

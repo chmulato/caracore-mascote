@@ -152,7 +152,21 @@ CATALOGOS: dict[str, dict[str, str]] = {
         # proximo passo da caixa de e-mail
         "email.falta.user": "digite o e-mail da loja",
         "email.falta.password": "digite a senha de aplicativo que o seu e-mail criou para programas",
-        "email.falta.smtp": "escolha o provedor para preencher o servidor que envia",
+        "email.falta.smtp": "digite o e-mail completo acima: eu procuro o servidor sozinho",
+        "email.como.funciona": (
+            "Como funciona: os programas deste computador falam com o Gaspar por uma "
+            "unica porta local. Com o celular na rede, o Gasparzinho entrega a mensagem "
+            "na hora; sem o celular, a caixa de e-mail funciona de reserva. Aqui voce "
+            "so liga a caixa e digita o e-mail com a senha de aplicativo: o Gaspar "
+            "procura o servidor do provedor sozinho e preenche o resto."
+        ),
+        "email.busca": "Procurando o servidor do seu e-mail...",
+        "email.encontrado": "Servidor encontrado: {provedor}",
+        "email.nao_encontrado": (
+            "O servidor nao veio sozinho. Abra as opcoes avancadas, escolha o provedor "
+            "ou preencha os enderecos."
+        ),
+        "email.invalido": "Digite um e-mail completo (ex.: loja@empresa.com.br) para eu procurar o servidor.",
         "email.falta.imap": "preencha o servidor que recebe para o celular conseguir responder",
         "email.falta.bridge": "traga a chave da ponte do celular pareado, em opcoes avancadas",
         "email.falta.prefixo": "A caixa de e-mail ainda precisa de um ajuste: ",
@@ -466,7 +480,21 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "startup.titulo": "Automatic startup",
         "email.falta.user": "enter the store e-mail",
         "email.falta.password": "enter the app password your e-mail created for programs",
-        "email.falta.smtp": "pick the provider to fill the outgoing server",
+        "email.falta.smtp": "enter the full e-mail above: I will find the server myself",
+        "email.como.funciona": (
+            "How it works: programs on this computer talk to Gaspar through a single "
+            "local port. With the phone on the network, Gasparzinho delivers the "
+            "message right away; without the phone, the e-mail box works as the "
+            "backup. Here you only switch the box on and type the e-mail with the "
+            "app password: Gaspar finds the provider server and fills in the rest."
+        ),
+        "email.busca": "Looking for your e-mail server...",
+        "email.encontrado": "Server found: {provedor}",
+        "email.nao_encontrado": (
+            "The server did not come on its own. Open the advanced options, pick the "
+            "provider or fill in the addresses."
+        ),
+        "email.invalido": "Type a full e-mail (e.g. store@company.com) so I can find the server.",
         "email.falta.imap": "fill the incoming server so the phone can reply",
         "email.falta.bridge": "bring the bridge key from the paired phone, under advanced options",
         "email.falta.prefixo": "The mailbox still needs one adjustment: ",
