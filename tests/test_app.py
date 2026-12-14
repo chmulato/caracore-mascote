@@ -1334,7 +1334,7 @@ class TelaDaBarraTests(BaseDaBarra):
     def test_cada_programa_do_arquivo_tem_a_sua_linha_na_barra(self):
         self.assertEqual({"PDV", "HUB"}, set(self.app.msg_meio_var))
         self.assertEqual("Sem canal (este programa nao envia)", self.app.msg_meio_var["PDV"].get())
-        self.assertEqual("PDV nao envia mensagens.", self.app.msg_status_var["PDV"].get())
+        self.assertEqual("Acesso 2 nao envia mensagens.", self.app.msg_status_var["PDV"].get())
         self.assertIn("Celular pela rede da loja", self.app.msg_rotulos)
         self.assertIn("Caixa de e-mail da loja", self.app.msg_rotulos)
         self.assertEqual(
@@ -1348,12 +1348,12 @@ class TelaDaBarraTests(BaseDaBarra):
         self.assertEqual("android_lan", self.ler_barra()["transports"]["PDV"])
         self.assertEqual("", self.ler_barra()["transports"]["HUB"], "o outro programa nao e tocado")
         self.assertEqual(
-            "PDV por Celular pela rede da loja: a barra esta desligada, nada sai.",
+            "Acesso 2 por Celular pela rede da loja: a barra esta desligada, nada sai.",
             self.app.msg_status_var["PDV"].get(),
         )
         self.assertTrue(
             any(
-                "PDV passa a enviar por Celular pela rede da loja." in linha
+                "Acesso 2 passa a enviar por Celular pela rede da loja." in linha
                 for linha in self.app._events_backlog
             )
         )
@@ -1369,7 +1369,7 @@ class TelaDaBarraTests(BaseDaBarra):
         self.app._refresh_messaging_ui()
         self.assertEqual("usb_modem", self.app.msg_meio_var["PDV"].get())
         self.assertIn(
-            "PDV por usb_modem: a barra esta desligada, nada sai.",
+            "Acesso 1 por usb_modem: a barra esta desligada, nada sai.",
             self.app.msg_status_var["PDV"].get(),
         )
         self.app.msg_meio_var["PDV"].set("usb_modem")
@@ -1389,7 +1389,7 @@ class TelaDaBarraTests(BaseDaBarra):
             servico.registry._saude["PDV"] = Health(True, "", "192.168.0.9:49998")
             self.app._refresh_messaging_ui()
             self.assertEqual(
-                "PDV por Celular pela rede da loja: pronto para enviar - 192.168.0.9:49998",
+                "Acesso 1 por Celular pela rede da loja: pronto para enviar - 192.168.0.9:49998",
                 self.app.msg_status_var["PDV"].get(),
             )
             self.app.msg_enabled_var.set(False)
@@ -1428,7 +1428,7 @@ class TelaDaBarraTests(BaseDaBarra):
         texto = self.app.msg_verificado_var.get()
         self.assertIn("Ultimo teste de acesso", texto)
         self.assertIn("acesso conferido (192.168.0.9:49998)", texto)
-        self.assertIn("PDV", texto)
+        self.assertIn("Acesso 1", texto)
 
     def test_o_teste_de_acesso_conta_a_recusa_e_o_erro_sem_derrubar_o_painel(self):
         self.gravar_barra(transports={"PDV": "android_lan"})
@@ -1591,7 +1591,7 @@ class AcessoDeProgramaTests(BaseDaBarra):
             set(self.app._acesso_linhas["PDV"]),
         )
         self.assertEqual(
-            "HUB: ainda nao tem acesso criado.\nPDV: ainda nao tem acesso criado.",
+            "Acesso 1: ainda nao tem acesso criado.\nAcesso 2: ainda nao tem acesso criado.",
             self.app._acesso_estado.get(),
         )
 
@@ -1607,9 +1607,9 @@ class AcessoDeProgramaTests(BaseDaBarra):
         token = self.criar()
         self.assertTrue(token)
         self.assertEqual(token, self.app._acesso_pares["PDV"]["token"])
-        self.assertIn("PDV: acesso criado em", self.app._acesso_estado.get())
+        self.assertIn("Acesso 2: acesso criado em", self.app._acesso_estado.get())
         self.assertTrue(
-            any("Acesso criado para PDV." in linha for linha in self.app._events_backlog)
+            any("Acesso 2 criado agora." in linha for linha in self.app._events_backlog)
         )
         self.assertNotIn(token, "\n".join(self.app._events_backlog))
         for arquivo in Path(os.environ["GASPAR_HOME"]).rglob("*"):
@@ -1649,9 +1649,9 @@ class AcessoDeProgramaTests(BaseDaBarra):
         self.criar()
         with mock.patch.object(app_module.messagebox, "askyesno", return_value=True):
             self.app._revogar_acesso("PDV")
-        self.assertIn("PDV: ainda nao tem acesso criado.", self.app._acesso_estado.get())
+        self.assertIn("Acesso 2: ainda nao tem acesso criado.", self.app._acesso_estado.get())
         self.assertTrue(
-            any("Acesso revogado para PDV." in linha for linha in self.app._events_backlog)
+            any("Acesso 2 ficou sem acesso." in linha for linha in self.app._events_backlog)
         )
         self.assertFalse(self.app._com_credenciais(lambda cofre: cofre.exists("PDV")))
 
@@ -1687,13 +1687,13 @@ class AcessoDeProgramaTests(BaseDaBarra):
         self.assertIn("lauda", self.app._acesso_linhas, "a tela remonta com o programa novo")
         self.assertTrue(
             any(
-                "lauda acrescentado a lista de programas da barra." in linha
+                "Acesso 3 acrescentado a lista de programas da barra." in linha
                 for linha in self.app._events_backlog
             )
         )
         self.app._acesso_codigo_var.set("lauda")
         self.app._acrescentar_programa_de_acesso()
-        self.assertIn("lauda ja esta na lista desta janela.", self.app._acesso_estado.get())
+        self.assertIn("Acesso 3 ja esta na lista desta janela.", self.app._acesso_estado.get())
 
     def test_codigo_fora_do_formato_nao_grava_nada(self):
         for cru in ("-lauda", "lauda!", "lauda 9999"):
@@ -1713,7 +1713,7 @@ class AcessoDeProgramaTests(BaseDaBarra):
         self.janela = self.app._acesso_window
         self.janela.withdraw()
         self.assertEqual("", self.app._acesso_linhas["PDV"]["token"]["texto"].get())
-        self.assertIn("PDV: acesso criado em", self.app._acesso_estado.get())
+        self.assertIn("Acesso 2: acesso criado em", self.app._acesso_estado.get())
         self.assertNotIn(token, self.app._acesso_estado.get())
 
 

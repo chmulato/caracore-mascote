@@ -85,10 +85,6 @@ def _canais_da_tela() -> list[str]:
     return [""] + list(nomes_disponiveis())
 
 
-def _rotulo_origem(origem: str) -> str:
-    """O codigo escolhido por quem integrou e o proprio nome na tela."""
-    return str(origem or "")
-
 
 def _origens_da_barra(config: object = None, extras: object = ()) -> list[str]:
     """Os clientes que a tela mostra: quem ja tem linha no arquivo ou na fila.
@@ -1503,7 +1499,7 @@ class GasparApp:
             config.set_transport(origem, anterior)
             variavel.set(_rotulo_meio(anterior))
             return
-        self.log_event(f"{_rotulo_origem(origem)} passa a enviar por {rotulo}.")
+        self.log_event(f"{self._rotulo_origem(origem)} passa a enviar por {rotulo}.")
         self._reiniciar_a_barra()
         self._refresh_sms_ui()
 
@@ -1533,7 +1529,7 @@ class GasparApp:
         Devolve a proxima linha livre do quadro, para quem monta varias em sequencia.
         """
         self._vincular(
-            ttk.Label(quadro, text=""), "msg.envia_por", origem=_rotulo_origem(origem)
+            ttk.Label(quadro, text=""), "msg.envia_por", origem=self._rotulo_origem(origem)
         ).grid(row=linha, column=0, sticky=tk.W, pady=(6, 0))
         escolha = tk.StringVar(value=_rotulo_meio(""))
         combo = ttk.Combobox(
@@ -1576,7 +1572,7 @@ class GasparApp:
         config = self.messaging_config
         if config is None:
             for origem, variavel in self.msg_status_var.items():
-                variavel.set(t("msg.lendo", origem=_rotulo_origem(origem)))
+                variavel.set(t("msg.lendo", origem=self._rotulo_origem(origem)))
             return
         self.msg_enabled_var.set(config.enabled)
         self._acrescentar_origens_novas(config)
@@ -1588,10 +1584,10 @@ class GasparApp:
                 escolha.set(_rotulo_meio(nome))
             if not nome:
                 self.msg_status_var[origem].set(
-                    t("msg.sem_canal", origem=_rotulo_origem(origem))
+                    t("msg.sem_canal", origem=self._rotulo_origem(origem))
                 )
                 continue
-            texto = t("msg.linha", origem=_rotulo_origem(origem), meio=_rotulo_meio(nome))
+            texto = t("msg.linha", origem=self._rotulo_origem(origem), meio=_rotulo_meio(nome))
             if not config.enabled:
                 texto += t("msg.barra_desligada")
             elif service is None:
@@ -1613,7 +1609,7 @@ class GasparApp:
         """A linha do ultimo teste de acesso, com a hora para nao virar boato."""
         if not self._msg_sondas:
             return
-        partes = [f"{_rotulo_origem(o)}: {self._msg_sondas[o]}" for o in sorted(self._msg_sondas)]
+        partes = [f"{self._rotulo_origem(o)}: {self._msg_sondas[o]}" for o in sorted(self._msg_sondas)]
         self.msg_verificado_var.set(t("msg.ultimo_teste", partes="  |  ".join(partes)))
 
     def _on_testar_acesso(self) -> None:
@@ -1641,7 +1637,7 @@ class GasparApp:
             alvo = self.msg_status_var.get(origem)
             if alvo is not None:
                 alvo.set(
-                    t("msg.conferindo_agora", origem=_rotulo_origem(origem), meio=_rotulo_meio(nome))
+                    t("msg.conferindo_agora", origem=self._rotulo_origem(origem), meio=_rotulo_meio(nome))
                 )
         self._refresh_sondas()
         threading.Thread(target=self._testar_acesso_worker, args=(escolhas,), daemon=True).start()
@@ -2113,6 +2109,20 @@ class GasparApp:
             if store is not None:
                 store.close()
 
+    def _rotulo_origem(self, origem: str, info: object = None) -> str:
+        """A tela nao conhece produtos: cada codigo vira um acesso numerado na lista.
+
+        O numero sai da lista que a propria janela esta mostrando. Desenhar uma
+        linha nunca abre o cofre: quem ja tem as linhas na mao (janela de acesso)
+        passa o ``info`` junto, e o resto usa so o que o arquivo da barra cita.
+        """
+        lista = self._origens_de_acesso(info)
+        try:
+            indice = lista.index(str(origem))
+        except ValueError:
+            indice = len(lista)
+        return t("acesso.apelido", n=indice + 1)
+
     def _origens_de_acesso(self, info: object = None) -> list[str]:
         """Os produtos da janela: os da barra mais quem ja tem acesso criado no banco.
 
@@ -2238,7 +2248,7 @@ class GasparApp:
 
     def _linha_de_acesso(self, corpo: ttk.Frame, linha: int, origem: str, info: dict) -> None:
         """Uma caixa da janela: a chave do programa, criar e revogar."""
-        quadro = ttk.LabelFrame(corpo, text=_rotulo_origem(origem), padding=8)
+        quadro = ttk.LabelFrame(corpo, text=self._rotulo_origem(origem, info), padding=8)
         quadro.grid(row=linha, column=0, sticky=tk.EW, pady=(10, 0))
         quadro.columnconfigure(1, weight=1)
         campos: dict[str, object] = {}
@@ -2348,18 +2358,18 @@ class GasparApp:
         if origem in self._origens_de_acesso():
             variavel.set("")
             self._set_estado_acesso(
-                t("acesso.ja_na_lista", nome=_rotulo_origem(origem))
+                t("acesso.ja_na_lista", nome=self._rotulo_origem(origem))
             )
             return
         config.transports.setdefault(origem, "")
         if not self._salvar_configuracao_da_barra():
             config.transports.pop(origem, None)
             self._set_estado_acesso(
-                t("acesso.nao_gravou", nome=_rotulo_origem(origem))
+                t("acesso.nao_gravou", nome=self._rotulo_origem(origem))
             )
             return
         variavel.set("")
-        self.log_event(f"{_rotulo_origem(origem)} acrescentado a lista de programas da barra.")
+        self.log_event(f"{self._rotulo_origem(origem)} acrescentado a lista de programas da barra.")
         self._refresh_messaging_ui()
         self._remontar_quadro_de_acesso()
 
@@ -2401,11 +2411,11 @@ class GasparApp:
             if quando:
                 hora = datetime.fromtimestamp(quando).strftime("%d/%m/%Y %H:%M")
                 partes.append(
-                    t("acesso.estado_criado", nome=_rotulo_origem(origem), hora=hora)
+                    t("acesso.estado_criado", nome=self._rotulo_origem(origem, info), hora=hora)
                 )
             else:
                 partes.append(
-                    t("acesso.estado_sem_acesso", nome=_rotulo_origem(origem))
+                    t("acesso.estado_sem_acesso", nome=self._rotulo_origem(origem, info))
                 )
         self._set_estado_acesso("\n".join(partes))
 
@@ -2424,11 +2434,11 @@ class GasparApp:
             # lojista, nao efeito colateral de um botao.
             if not messagebox.askyesno(
                 t("acesso.titulo"),
-                t("acesso.girar", nome=_rotulo_origem(origem)),
+                t("acesso.girar", nome=self._rotulo_origem(origem)),
                 parent=self._acesso_window or self.root,
             ):
                 self._set_estado_acesso(
-                    t("acesso.manter", nome=_rotulo_origem(origem))
+                    t("acesso.manter", nome=self._rotulo_origem(origem))
                 )
                 return
         resultado = self._com_credenciais(lambda cofre: (cofre.issue(origem), cofre.describe()))
@@ -2451,15 +2461,15 @@ class GasparApp:
         quando = float(dados.get("girada_em") or 0.0) or float(dados.get("emitida_em") or 0.0)
         hora = datetime.fromtimestamp(quando).strftime("%d/%m/%Y %H:%M") if quando else t("acesso.agora")
         self._set_estado_acesso(
-            t("acesso.criado_agora", nome=_rotulo_origem(origem), hora=hora)
+            t("acesso.criado_agora", nome=self._rotulo_origem(origem, info), hora=hora)
         )
-        self.log_event(f"Acesso criado para {_rotulo_origem(origem)}. As chaves aparecem so nesta janela.")
+        self.log_event(f"{self._rotulo_origem(origem, info)} criado agora. As chaves aparecem so nesta janela.")
 
     def _revogar_acesso(self, origem: str) -> None:
         """Apaga a credencial do programa: o acesso dele para na hora, o canal fica como esta."""
         if not messagebox.askyesno(
             t("acesso.titulo"),
-            t("acesso.revogar_pergunta", nome=_rotulo_origem(origem)),
+            t("acesso.revogar_pergunta", nome=self._rotulo_origem(origem)),
             parent=self._acesso_window or self.root,
         ):
             return
@@ -2470,10 +2480,10 @@ class GasparApp:
         self._acesso_pares.pop(origem, None)
         self._remontar_quadro_de_acesso()
         self.log_event(
-            f"Acesso revogado para {_rotulo_origem(origem)}. "
+            f"{self._rotulo_origem(origem)} ficou sem acesso. "
             "O programa precisa de um acesso novo para voltar a enviar."
             if resultado
-            else f"{_rotulo_origem(origem)} ja nao tinha acesso criado."
+            else f"{self._rotulo_origem(origem)} ja nao tinha acesso criado."
         )
 
     def _copiar_acesso(self, origem: str, chave: str) -> None:

@@ -339,6 +339,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
             "Chave {tipo} copiada. Cole no programa e feche esta janela depois."
         ),
         "acesso.tipo_id": "do programa",
+        "acesso.apelido": "Acesso {n}",
         "acesso.agora": "agora",
         # janela de registros
         "logs.janela": "Gaspar - Registros",
@@ -645,6 +646,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
             "Key {tipo} copied. Paste it in the program and close this window afterwards."
         ),
         "acesso.tipo_id": "of the program",
+        "acesso.apelido": "Access {n}",
         "acesso.agora": "now",
         "logs.janela": "Gaspar - Records",
         "logs.eventos": "Events",
