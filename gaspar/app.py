@@ -981,9 +981,9 @@ class GasparApp:
                 celular = t("quick.celular.aguardando")
         barra = getattr(self, "messaging_config", None)
         if barra is not None and getattr(barra, "enabled", False):
-            origens = sorted((getattr(barra, "transports", {}) or {}).keys())
-            if origens:
-                canal = t("quick.canal.ligado", canais=", ".join(origens))
+            porta = getattr(barra, "port", None)
+            if porta:
+                canal = t("quick.canal.ligado", porta=porta)
             else:
                 canal = t("quick.canal.desconhecido")
         else:
@@ -2127,7 +2127,7 @@ class GasparApp:
         return sorted(citadas)
 
     def _abrir_janela_de_acesso(self) -> None:
-        """Janela onde o lojista cria o par de chaves que o programa da loja vai usar."""
+        """Janela onde o lojista cria o par de chaves que o programa vai usar."""
         if not MESSAGING_AVAILABLE or self.messaging_config is None:
             messagebox.showinfo(
                 t("acesso.titulo"), t("acesso.sem_barra"), parent=self.root

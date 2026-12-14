@@ -88,7 +88,7 @@ class MessagingConfig:
     per_minute_limit_per_origin: int = 20
     max_attempts: int = 2
     poll_interval_seconds: float = 2.0
-    #: motorista escolhido por cliente: {"PDV": "android_lan", "AGENDA": "smtp_email"}
+    #: motorista escolhido por cliente: {"balcao": "android_lan", "agenda": "smtp_email"}
     transports: dict[str, str] = field(default_factory=dict)
     #: ajustes de cada motorista, pelo nome: {"smtp_email": {...}, "android_lan": {...}}
     transport_settings: dict[str, dict] = field(default_factory=dict)

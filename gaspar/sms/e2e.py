@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
-"""Criptografia de ponta a ponta entre o computador do PDV e o celular.
+"""Criptografia de ponta a ponta entre o computador do Gaspar e o celular.
 
 O celular guarda um par de chaves EC P-256 e envia a chave publica ao Gaspar no
 pareamento. Cada pedido sai com uma chave efemera (ECDH + HKDF-SHA256) e o

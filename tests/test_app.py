@@ -351,7 +351,7 @@ class ConstrucaoTests(PainelBase):
         for termo in (
             "protetor de tela",
             "Cara Core Informatica",
-            "qualquer programa da loja",
+            "qualquer programa",
             "unica porta local",
             "Gasparzinho",
             "instalado",
@@ -373,7 +373,7 @@ class ConstrucaoTests(PainelBase):
         for termo in (
             "protetor de tela",
             "porta local",
-            "qualquer programa da loja",
+            "qualquer programa",
             "Gasparzinho",
             "instalado",
             "pareado",
@@ -1665,7 +1665,7 @@ class AcessoDeProgramaTests(BaseDaBarra):
         self.app._copiar_acesso("PDV", "token")
         self.assertEqual(token, self.root.clipboard_get())
         self.assertEqual(
-            "Chave do programa copiada. Cole no programa da loja e feche esta janela depois.",
+            "Chave do programa copiada. Cole no programa e feche esta janela depois.",
             self.app._acesso_estado.get(),
         )
 
@@ -2152,7 +2152,7 @@ class JanelasTests(PainelBase):
             self.assertIn(termo, cta)
         dependencia = self.app.msg_dependencia_var.get()
         for termo in (
-            "Qualquer programa da loja",
+            "Qualquer programa",
             "canal",
             "Gasparzinho",
             "instalado",

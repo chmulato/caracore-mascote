@@ -31,8 +31,8 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "app.papel": "Protetor de tela da Cara Core",
         "app.dependencia": (
             "Presenca ativa e protetor de tela, com uma porta local de mensagens para "
-            "qualquer programa da loja. Pelo celular, o envio precisa do Gasparzinho "
-            "instalado e pareado na loja."
+            "qualquer programa. Pelo celular, o envio precisa do Gasparzinho instalado "
+            "e pareado no aparelho."
         ),
         "menu.label": "Menu",
         "menu.inicio": "Inicio - protetor de tela e canais",
@@ -47,16 +47,16 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "hero.protetor.titulo": "Protetor de tela da Cara Core",
         "hero.cta_texto": (
             "O Gaspar e o protetor de tela da Cara Core Informatica e tambem recebe "
-            "mensagens de qualquer programa da loja por uma unica porta local. Para o "
+            "mensagens de qualquer programa por uma unica porta local. Para o "
             "envio pelo celular, o Gasparzinho precisa estar instalado e pareado no "
-            "celular da loja."
+            "celular."
         ),
         "hero.cta_botao": "Abrir celular e pareamento",
         "hero.pdv.titulo": "Seus programas",
         "hero.pdv_texto": (
-            "Qualquer programa da loja pede a mensagem ao Gaspar no proprio computador, "
+            "Qualquer programa pede a mensagem ao Gaspar no proprio computador, "
             "por uma unica porta local. Aqui voce abre o celular e o pareamento; os "
-            "acessos de cada programa e as permissoes ficam no menu."
+            "acessos e as permissoes ficam no menu."
         ),
         "hero.pdv_botao": "Ver canais e permissoes",
         # status e botoes da operacao
@@ -109,7 +109,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "quick.celular.desligada": "Celular: pareamento desligado",
         "quick.celular.pareado": "Celular pareado ({host})",
         "quick.celular.aguardando": "Celular: aguardando pareamento",
-        "quick.canal.ligado": "Canal 2.0: {canais}",
+        "quick.canal.ligado": "Canal 2.0: porta local {porta}",
         "quick.canal.desconhecido": "Canal 2.0: ligado",
         "quick.canal.desligado": "Canal 2.0: desligado",
         # janela dos canais (celular pela rede + caixa de e-mail)
@@ -182,7 +182,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "sms.verificando": "Verificando o pareamento do celular...",
         "sms.ponte_ativa": "Pareamento ativo",
         "sms.cta": (
-            "Gaspar e o protetor de tela da Cara Core. Para um programa da loja enviar "
+            "Gaspar e o protetor de tela da Cara Core. Para um programa enviar "
             "pelo celular, instale o Gasparzinho no celular e pareie com este computador. "
             "O segredo e a chave do celular ficam guardados no cofre na hora do pareamento."
         ),
@@ -232,9 +232,9 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "msg.titulo": "Mensagens pelo computador (barra 2.0)",
         "msg.indisponivel": "Indisponivel neste computador: {erro}",
         "msg.dependencia": (
-            "Qualquer programa da loja envia por este computador quando o canal "
+            "Qualquer programa envia por este computador quando o canal "
             "escolhido esta ligado. Pelo celular, o envio so funciona com o Gasparzinho "
-            "instalado e pareado no celular da loja."
+            "instalado e pareado no celular."
         ),
         "msg.ligar": "Ligar a barra de mensagens",
         "msg.testar": "Testar acesso",
@@ -282,7 +282,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "acesso.janela": "Gaspar - acesso de programa",
         "acesso.sem_barra": "A barra de mensagens nao esta disponivel neste computador.",
         "acesso.explicacao": (
-            "Esta chave e o que o programa da loja mostra ao Gaspar.\n"
+            "Esta chave e o que o programa mostra ao Gaspar.\n"
             "Ela aparece uma unica vez, aqui na tela: o Gaspar nao guarda o texto dela."
         ),
         "acesso.fechar": "Fechar",
@@ -298,12 +298,12 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "acesso.cadastro_dica": (
             "Para um programa que o Gaspar ainda nao conhece: de 1 a 32 caracteres, "
             "comeca com letra ou digito e aceita letras, digitos, ponto, hifen ou _ "
-            "(ex.: PDV)."
+            "(ex.: balcao)."
         ),
         "acesso.codigo_invalido": (
             "Esse codigo nao serve para a barra de mensagens.\n\n"
             "Use de 1 a 32 caracteres: comece com letra ou digito e siga com letras, "
-            "digitos, ponto, hifen ou _ (ex.: PDV)."
+            "digitos, ponto, hifen ou _ (ex.: balcao)."
         ),
         "acesso.ja_na_lista": "{nome} ja esta na lista desta janela.",
         "acesso.nao_gravou": (
@@ -336,7 +336,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
             "A area de transferencia deste computador nao respondeu. Digite a chave no programa."
         ),
         "acesso.copiada": (
-            "Chave {tipo} copiada. Cole no programa da loja e feche esta janela depois."
+            "Chave {tipo} copiada. Cole no programa e feche esta janela depois."
         ),
         "acesso.tipo_id": "do programa",
         "acesso.agora": "agora",
@@ -352,8 +352,8 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "app.papel": "Cara Core screen protector",
         "app.dependencia": (
             "Keeps presence active and protects the screen, with a local message port "
-            "for any store program. Through the phone, sending needs Gasparzinho "
-            "installed and paired at the store."
+            "for any program. Through the phone, sending needs Gasparzinho "
+            "installed and paired on the device."
         ),
         "menu.label": "Menu",
         "menu.inicio": "Home - screen protector and channels",
@@ -367,15 +367,15 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "hero.protetor.titulo": "Cara Core screen protector",
         "hero.cta_texto": (
             "Gaspar is the Cara Core screen protector and also receives messages from "
-            "any store program through a single local port. To send through the phone, "
-            "Gasparzinho must be installed and paired on the store phone."
+            "any program through a single local port. To send through the phone, "
+            "Gasparzinho must be installed and paired on the phone."
         ),
         "hero.cta_botao": "Open phone and pairing",
         "hero.pdv.titulo": "Your programs",
         "hero.pdv_texto": (
-            "Any store program asks Gaspar for the message on this computer, through a "
-            "single local port. Here you open the phone and the pairing; each program's "
-            "access and the permissions stay in the menu."
+            "Any program asks Gaspar for the message on this computer, through a "
+            "single local port. Here you open the phone and the pairing; the access "
+            "entries and the permissions stay in the menu."
         ),
         "hero.pdv_botao": "See channels and permissions",
         "status.titulo": "Status",
@@ -424,7 +424,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "quick.celular.desligada": "Phone: pairing off",
         "quick.celular.pareado": "Phone paired ({host})",
         "quick.celular.aguardando": "Phone: waiting for pairing",
-        "quick.canal.ligado": "Channel 2.0: {canais}",
+        "quick.canal.ligado": "Channel 2.0: local port {porta}",
         "quick.canal.desconhecido": "Channel 2.0: on",
         "quick.canal.desligado": "Channel 2.0: off",
         "canais.titulo_janela": "Gaspar - sending channels of bar 2.0",
@@ -493,7 +493,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "sms.verificando": "Checking the phone pairing...",
         "sms.ponte_ativa": "Pairing on",
         "sms.cta": (
-            "Gaspar is the Cara Core screen protector. For a store program to send "
+            "Gaspar is the Cara Core screen protector. For a program to send "
             "through the phone, install Gasparzinho on the phone and pair it with this "
             "computer. The secret and the phone key are stored in the vault during pairing."
         ),
@@ -542,9 +542,9 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "msg.titulo": "Messages through the computer (2.0 bar)",
         "msg.indisponivel": "Unavailable on this computer: {erro}",
         "msg.dependencia": (
-            "Any store program sends through this computer when the chosen channel is "
+            "Any program sends through this computer when the chosen channel is "
             "on. Through the phone, sending only works with Gasparzinho installed and "
-            "paired on the store phone."
+            "paired on the phone."
         ),
         "msg.ligar": "Turn on the message bar",
         "msg.testar": "Test access",
@@ -589,7 +589,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "acesso.janela": "Gaspar - program access",
         "acesso.sem_barra": "The message bar is not available on this computer.",
         "acesso.explicacao": (
-            "This key is what the store program shows to Gaspar.\n"
+            "This key is what the program shows to Gaspar.\n"
             "It appears only once, here on screen: Gaspar does not keep its text."
         ),
         "acesso.fechar": "Close",
@@ -604,12 +604,12 @@ CATALOGOS: dict[str, dict[str, str]] = {
         "acesso.acrescentar": "Add",
         "acesso.cadastro_dica": (
             "For a program Gaspar does not know yet: 1 to 32 characters, start with a "
-            "letter or digit and use letters, digits, dot, hyphen or _ (e.g. PDV)."
+            "letter or digit and use letters, digits, dot, hyphen or _ (e.g. counter)."
         ),
         "acesso.codigo_invalido": (
             "That code does not work for the message bar.\n\n"
             "Use 1 to 32 characters: start with a letter or digit and continue with "
-            "letters, digits, dot, hyphen or _ (e.g. PDV)."
+            "letters, digits, dot, hyphen or _ (e.g. counter)."
         ),
         "acesso.ja_na_lista": "{nome} is already in the list of this window.",
         "acesso.nao_gravou": (
@@ -642,7 +642,7 @@ CATALOGOS: dict[str, dict[str, str]] = {
             "The clipboard of this computer did not respond. Type the key in the program."
         ),
         "acesso.copiada": (
-            "Key {tipo} copied. Paste it in the store program and close this window afterwards."
+            "Key {tipo} copied. Paste it in the program and close this window afterwards."
         ),
         "acesso.tipo_id": "of the program",
         "acesso.agora": "now",
