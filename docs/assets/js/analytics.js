@@ -175,6 +175,25 @@
   }
 
   var BANNER_STYLE_ID = 'cc-consent-style';
+  var CLEARANCE_GAP_PX = 12;
+  var clearanceAppliedPx = 0;
+
+  /* A faixa é `position: fixed`, então não empurra nada: sem folga no corpo,
+     o pé da página fica sob ela na rolagem máxima e nenhum dedo alcança. */
+  function setBannerClearance(px) {
+    if (px === clearanceAppliedPx) {
+      return;
+    }
+    document.body.style.paddingBottom = px > 0 ? px + 'px' : '';
+    clearanceAppliedPx = px;
+  }
+
+  function syncBannerClearance() {
+    var banner = document.getElementById('cc-consent');
+    setBannerClearance(banner
+      ? Math.ceil(banner.getBoundingClientRect().height) + CLEARANCE_GAP_PX
+      : 0);
+  }
 
   function ensureBannerStyles() {
     if (document.getElementById(BANNER_STYLE_ID)) {
@@ -203,6 +222,8 @@
     if (banner) {
       banner.parentNode.removeChild(banner);
     }
+    window.removeEventListener('resize', syncBannerClearance);
+    setBannerClearance(0);
   }
 
   function showInjectedBanner() {
@@ -246,6 +267,8 @@
     banner.appendChild(accept);
     banner.appendChild(decline);
     document.body.appendChild(banner);
+    syncBannerClearance();
+    window.addEventListener('resize', syncBannerClearance);
   }
 
   /* Cliques de contato viram o evento-chave `contato` (WhatsApp, e-mail, telefone). */
