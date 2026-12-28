@@ -141,7 +141,7 @@
     text-decoration: none; border: 0; cursor: pointer; transition: transform .18s, box-shadow .18s, background .18s, color .18s;
   }
   .btn:hover { transform: translateY(-1px); }
-  .btn-primary { background: linear-gradient(135deg, var(--green), var(--green-2)); color: #fff; box-shadow: 0 10px 24px rgba(5, 150, 105, .28); }
+  .btn-primary { background: linear-gradient(135deg, var(--green-700), var(--green-900)); color: #fff; box-shadow: 0 10px 24px rgba(5, 150, 105, .28); }
   .btn-primary:hover { box-shadow: 0 14px 30px rgba(5, 150, 105, .34); }
   .btn-light { background: #fff; color: var(--green-700); box-shadow: 0 12px 26px rgba(2, 6, 23, .16); }
   .btn-ghost { border: 2px solid rgba(255, 255, 255, .85); color: #fff; background: transparent; }
@@ -340,19 +340,21 @@
   .download-band { background: #fff; border-top: 1px solid var(--line); }
   .download-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem; background: #fff; }
   .download-card.highlight { border: 2px solid var(--green-2); box-shadow: 0 18px 40px rgba(5, 150, 105, .13); position: relative; }
-  .download-card .selo { position: absolute; top: -13px; right: 1.1rem; background: #059669; color: #fff; font-size: .7rem; font-weight: 700; padding: .25rem .65rem; border-radius: 999px; }
+  .download-card .selo { position: absolute; top: -13px; right: 1.1rem; background: var(--green-700); color: #fff; font-size: .7rem; font-weight: 700; padding: .25rem .65rem; border-radius: 999px; }
   .download-card h3 { font-size: 1.06rem; margin: 0 0 .3rem; }
   .download-card .os { font-size: .78rem; color: var(--muted); margin-bottom: 1rem; }
   .download-card .size { font-family: ui-monospace, "Courier New", monospace; font-size: .74rem; color: #64748b; margin-bottom: 1.1rem; }
   .download-card .aviso { font-size: .78rem; color: var(--muted); margin-bottom: 1rem; }
   .download-card .btn { margin-top: auto; width: 100%; }
   .par-vitrine { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem; align-items: center; margin-top: 1.4rem; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: var(--radius); background: #f8fafc; }
-  .par-arte { display: flex; align-items: flex-end; gap: 1rem; min-width: 0; }
+  .par-arte { display: flex; align-items: flex-start; gap: 1rem; min-width: 0; --arte-h: 168px; }
   .par-arte .arte { margin: 0; text-align: center; min-width: 0; }
   .par-texto { min-width: 0; }
+  .par-arte picture { display: block; }
   .par-arte img { display: block; width: 100%; height: auto; }
-  .par-arte .arte-gaspar { width: 168px; }
-  .par-arte .arte-gasparzinho { width: 160px; }
+  /* A arte do Gaspar é quadrada e a do Gasparzinho é 4:3: a largura segue a proporção para as alturas saírem iguais. */
+  .par-arte .arte-gaspar { width: var(--arte-h); }
+  .par-arte .arte-gasparzinho { width: calc(var(--arte-h) * 4 / 3); }
   .par-arte .rotulo { display: block; font-size: .7rem; color: var(--muted); margin-top: .4rem; }
   .par-texto h3 { font-size: 1.02rem; margin: 0 0 .4rem; }
   .par-texto p { font-size: .88rem; color: #475569; margin: 0 0 .55rem; }
@@ -428,9 +430,7 @@
     .grid-4 { grid-template-columns: 1fr; }
     .hero-actions .btn { width: 100%; }
     .status-strip .inner { justify-content: flex-start; }
-    .par-arte { gap: .7rem; }
-    .par-arte .arte-gaspar { width: 128px; }
-    .par-arte .arte-gasparzinho { width: 122px; }
+    .par-arte { gap: .7rem; --arte-h: 128px; }
   }
 </style>
 <script>document.documentElement.classList.add("js");</script>
@@ -752,12 +752,13 @@
           <p class="size">Gaspar-1.7.4-amd64.AppImage · 30 MB</p>
           <a class="btn btn-outline" href="https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/Gaspar-1.7.4-amd64.AppImage">Baixar AppImage</a>
         </article>
-        <article class="download-card">
+        <article class="download-card highlight">
+          <span class="selo">Par do Gaspar</span>
           <h3>Celular Android</h3>
           <p class="os">Gasparzinho 1.8, publicada em 28/12/2026 · Android 7+ · feita para acompanhar o Gaspar 1.7.4</p>
           <p class="size">pdv-sms-enviar-1.8-release.apk · 2.073.273 bytes · SHA-256 publicado na Central</p>
           <p class="aviso">O pacote do celular não sai desta loja: a Central de Downloads da Cara Core é quem publica o link, o tamanho e o SHA-256. As versões anteriores (1.7 e 2.0) continuam publicadas nas releases do GitHub.</p>
-          <a class="btn btn-outline" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">Pegar o Gasparzinho na Central de Downloads</a>
+          <a class="btn btn-primary" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">Pegar o Gasparzinho na Central de Downloads</a>
         </article>
       </div>
       <div class="par-vitrine">
@@ -767,7 +768,10 @@
             <span class="rotulo">Gaspar · computador · 1.7.4</span>
           </div>
           <div class="arte arte-gasparzinho">
-            <img src="assets/gasparzinho-produto-v2.png" alt="Gasparzinho, o aplicativo que envia o recado pelo celular da loja" width="1024" height="768">
+            <picture>
+              <source srcset="assets/gasparzinho-produto-v2.webp" type="image/webp">
+              <img src="assets/gasparzinho-produto-v2.png" alt="Gasparzinho, o aplicativo que envia o recado pelo celular da loja" width="1024" height="768">
+            </picture>
             <span class="rotulo">Gasparzinho · celular · 1.8</span>
           </div>
         </div>
