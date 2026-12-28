@@ -344,7 +344,19 @@
   .download-card h3 { font-size: 1.06rem; margin: 0 0 .3rem; }
   .download-card .os { font-size: .78rem; color: var(--muted); margin-bottom: 1rem; }
   .download-card .size { font-family: ui-monospace, "Courier New", monospace; font-size: .74rem; color: #64748b; margin-bottom: 1.1rem; }
+  .download-card .aviso { font-size: .78rem; color: var(--muted); margin-bottom: 1rem; }
   .download-card .btn { margin-top: auto; width: 100%; }
+  .par-vitrine { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem; align-items: center; margin-top: 1.4rem; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: var(--radius); background: #f8fafc; }
+  .par-arte { display: flex; align-items: flex-end; gap: 1rem; min-width: 0; }
+  .par-arte .arte { margin: 0; text-align: center; min-width: 0; }
+  .par-texto { min-width: 0; }
+  .par-arte img { display: block; width: 100%; height: auto; }
+  .par-arte .arte-gaspar { width: 168px; }
+  .par-arte .arte-gasparzinho { width: 160px; }
+  .par-arte .rotulo { display: block; font-size: .7rem; color: var(--muted); margin-top: .4rem; }
+  .par-texto h3 { font-size: 1.02rem; margin: 0 0 .4rem; }
+  .par-texto p { font-size: .88rem; color: #475569; margin: 0 0 .55rem; }
+  .par-texto p:last-child { margin-bottom: 0; }
   .download-foot { text-align: center; font-size: .8rem; color: var(--muted); margin-top: 1.4rem; }
   .download-foot a { color: var(--green-700); font-weight: 600; text-decoration: none; }
   .download-foot a:hover { text-decoration: underline; }
@@ -394,6 +406,8 @@
     .split { grid-template-columns: 1fr; }
     .steps { grid-template-columns: 1fr; }
     .footer-grid { grid-template-columns: 1fr 1fr; }
+    .par-vitrine { grid-template-columns: 1fr; gap: 1.2rem; }
+    .par-arte { justify-content: center; }
   }
   @media (max-width: 1080px) {
     .nav { display: none; position: absolute; top: 100%; left: 0; right: 0; background: #fff; border-bottom: 1px solid var(--line); padding: 1rem var(--page-gutter) 1.2rem; flex-direction: column; align-items: stretch; gap: .4rem; box-shadow: 0 18px 30px rgba(15, 23, 42, .08); }
@@ -414,6 +428,9 @@
     .grid-4 { grid-template-columns: 1fr; }
     .hero-actions .btn { width: 100%; }
     .status-strip .inner { justify-content: flex-start; }
+    .par-arte { gap: .7rem; }
+    .par-arte .arte-gaspar { width: 128px; }
+    .par-arte .arte-gasparzinho { width: 122px; }
   }
 </style>
 <script>document.documentElement.classList.add("js");</script>
@@ -713,7 +730,7 @@
       <div class="section-head">
         <p class="pixel kicker">Baixar</p>
         <h2 id="titulo-baixar">Escolha o seu sistema</h2>
-        <p>No computador: versão 1.7.4, gratuita e de código aberto — o instalador do Windows já inclui o Gaspar e o BlackBox. No celular: o aplicativo publicado é o 1.7; o 2.0 ainda não tem download.</p>
+        <p>No computador: versão 1.7.4, gratuita e de código aberto — o instalador do Windows já inclui o Gaspar e o BlackBox. No celular: o aplicativo mais recente é o <strong>Gasparzinho 1.8</strong>, publicado em 28/12/2026 — e o pacote do celular não sai desta loja: é baixado na Central de Downloads da Cara Core.</p>
       </div>
       <div class="grid grid-4">
         <article class="download-card highlight">
@@ -737,12 +754,30 @@
         </article>
         <article class="download-card">
           <h3>Celular Android</h3>
-          <p class="os">Gasparzinho 1.7 · acompanha o Gaspar 1.7.1 ou mais novo · Android 7+</p>
-          <p class="size">pdv-sms-enviar-1.7-release.apk · 2,0 MB</p>
-          <p class="size">No 1.7: ícone e visual do Gaspar, senha do Wi‑Fi da loja protegida por digital ou PIN, aprovação de desconto, cancelamento e sangria no celular e licença digitada no painel — o app não lê SMS.</p>
-          <p class="size">O <strong>Gasparzinho 2.0</strong> está publicado na release <code>android-v2.0</code> e o APK dele (2,1 MB) está no ar: <a href="https://github.com/chmulato/caracore-mascote/releases/download/android-v2.0/pdv-sms-enviar-2.0-release.apk">baixar o pacote do celular</a>. Ele não avisa sozinho que há versão nova, então a troca é feita aqui, à mão. Quem vem do 1.5, 1.6 ou 1.7 atualiza por cima e mantém o pareamento; quem está com build de depuração precisa desinstalar e ler o QR de novo.</p>
-          <a class="btn btn-outline" href="https://github.com/chmulato/caracore-mascote/releases/download/android-v1.7/pdv-sms-enviar-1.7-release.apk">Baixar Gasparzinho 1.7 (par provado)</a>
+          <p class="os">Gasparzinho 1.8, publicada em 28/12/2026 · Android 7+ · feita para acompanhar o Gaspar 1.7.4</p>
+          <p class="size">pdv-sms-enviar-1.8-release.apk · 2.073.273 bytes · SHA-256 publicado na Central</p>
+          <p class="aviso">O pacote do celular não sai desta loja: a Central de Downloads da Cara Core é quem publica o link, o tamanho e o SHA-256. As versões anteriores (1.7 e 2.0) continuam publicadas nas releases do GitHub.</p>
+          <a class="btn btn-outline" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">Pegar o Gasparzinho na Central de Downloads</a>
         </article>
+      </div>
+      <div class="par-vitrine">
+        <div class="par-arte">
+          <div class="arte arte-gaspar">
+            <img src="assets/gaspar.png" alt="Gaspar, o programa que roda no computador da loja" width="512" height="512">
+            <span class="rotulo">Gaspar · computador · 1.7.4</span>
+          </div>
+          <div class="arte arte-gasparzinho">
+            <img src="assets/gasparzinho-produto-v2.png" alt="Gasparzinho, o aplicativo que envia o recado pelo celular da loja" width="1024" height="768">
+            <span class="rotulo">Gasparzinho · celular · 1.8</span>
+          </div>
+        </div>
+        <div class="par-texto">
+          <h3>Uma dupla, dois instaladores</h3>
+          <p>O Gaspar organiza o caixa no computador e o Gasparzinho envia o recado pelo celular da loja. Cada um instala separado e tem acesso próprio: o pedido nasce no computador, atravessa a rede Wi‑Fi da loja e sai pelo chip e pelo plano que você já paga, sem servidor de internet no meio.</p>
+          <p>O que muda na 1.8: <strong>ícone e rótulo próprios do Gasparzinho</strong> (tema grafite), primeira dobra simplificada com "Ler QR do Gaspar" no topo e gaveta com o status do vínculo, o pareamento manual e o diagnóstico em linguagem simples. Continuam valendo do 1.7 para cá: a senha do Wi‑Fi da loja protegida por digital ou PIN, a aprovação de desconto, o cancelamento e a sangria feitos no celular e a licença digitada no painel — e o app <strong>não lê as mensagens recebidas</strong>. Quem vem do 1.5, do 1.6 ou do 1.7 atualiza por cima, sem desinstalar e sem perder o pareamento, porque a chave de assinatura é a mesma das versões anteriores; quem está com build de depuração precisa desinstalar e ler o QR de novo.</p>
+          <p>O app do celular não avisa sozinho que há versão nova — o canal de atualização no ar cobre só os instaladores do computador. A troca no celular é feita à mão, pela Central.</p>
+          <p><strong>Estado da 1.8, dito com todas as letras:</strong> publicada e validada por máquina — 8 classes de teste com 62 casos e 0 falhas, e no Moto G50 15/15 ciclos das 5 rotas de fechamento da gaveta, com 0 falhas fatais. <strong>Falta a validação humana:</strong> o toque real do dono está planejado para a janela 02/01–03/01/2027, e até lá a 1.8 não é chamada de homologada por pessoa. O pacote conjunto <strong>Mascotes 2.0</strong> (o Gaspar do computador e o Gasparzinho) segue em banho-maria, sem data de lançamento.</p>
+        </div>
       </div>
       <p class="download-foot">
         Passo a passo em <a href="https://wiki.caracore.com.br/gaspar/instalacao.html">instalação</a> ·
