@@ -141,10 +141,10 @@
     text-decoration: none; border: 0; cursor: pointer; transition: transform .18s, box-shadow .18s, background .18s, color .18s;
   }
   .btn:hover { transform: translateY(-1px); }
-  .btn-primary { background: linear-gradient(135deg, var(--green), var(--green-2)); color: #fff; box-shadow: 0 10px 24px rgba(5, 150, 105, .28); }
+  .btn-primary { background: linear-gradient(135deg, var(--green-700), var(--green-900)); color: #fff; box-shadow: 0 10px 24px rgba(5, 150, 105, .28); }
   .btn-primary:hover { box-shadow: 0 14px 30px rgba(5, 150, 105, .34); }
   .btn-light { background: #fff; color: var(--green-700); box-shadow: 0 12px 26px rgba(2, 6, 23, .16); }
-  .btn-ghost { border: 2px solid rgba(255, 255, 255, .85); color: #fff; background: transparent; }
+  .btn-ghost { border: 2px solid rgba(255, 255, 255, .85); color: #fff; background: rgba(6, 78, 59, .42); }
   .btn-ghost:hover { background: #fff; color: var(--green-700); }
   .btn-outline { border: 2px solid #a7f3d0; color: var(--green-700); background: #fff; }
   .btn-outline:hover { background: #ecfdf5; }
@@ -191,9 +191,21 @@
     position: absolute; width: min(340px, 82%); aspect-ratio: 1; border-radius: 50%;
     background: radial-gradient(circle, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 68%);
   }
-  .hero-art .mascote {
-    position: relative; width: min(360px, 88%); filter: drop-shadow(0 28px 42px rgba(2, 44, 34, .38));
+  /* O par divide a mesma moldura: o Gaspar é a figura grande e o Gasparzinho entra como foto emoldurada, com anel claro e sombra própria. */
+  .hero-duo { position: relative; width: min(360px, 92%); }
+  .hero-duo .mascote {
+    display: block; width: 100%; filter: drop-shadow(0 28px 42px rgba(2, 44, 34, .38));
     animation: flutuar 6s ease-in-out infinite;
+  }
+  .hero-duo .fig-par { position: absolute; right: 0; bottom: 5%; width: 62%; margin: 0; }
+  .hero-duo .fig-par img {
+    display: block; width: 100%; height: auto; border-radius: 16px;
+    border: 2px solid rgba(255, 255, 255, .86); box-shadow: 0 18px 34px rgba(2, 44, 34, .42);
+  }
+  .hero-duo .fig-par figcaption {
+    position: absolute; left: .55rem; bottom: .45rem; font-size: .7rem; font-weight: 700;
+    letter-spacing: .01em; color: #022c22; background: rgba(255, 255, 255, .88);
+    padding: .12rem .45rem; border-radius: 999px;
   }
   .pixel-star { position: absolute; width: 10px; height: 10px; background: #fff; opacity: .85; box-shadow: 0 -16px 0 -2px #fff, 16px 0 0 -2px #fff, 0 16px 0 -2px #fff, -16px 0 0 -2px #fff; }
   .pixel-star.a { top: 12%; left: 6%; transform: scale(.7); }
@@ -340,19 +352,21 @@
   .download-band { background: #fff; border-top: 1px solid var(--line); }
   .download-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem; background: #fff; }
   .download-card.highlight { border: 2px solid var(--green-2); box-shadow: 0 18px 40px rgba(5, 150, 105, .13); position: relative; }
-  .download-card .selo { position: absolute; top: -13px; right: 1.1rem; background: #059669; color: #fff; font-size: .7rem; font-weight: 700; padding: .25rem .65rem; border-radius: 999px; }
+  .download-card .selo { position: absolute; top: -13px; right: 1.1rem; background: var(--green-700); color: #fff; font-size: .7rem; font-weight: 700; padding: .25rem .65rem; border-radius: 999px; }
   .download-card h3 { font-size: 1.06rem; margin: 0 0 .3rem; }
   .download-card .os { font-size: .78rem; color: var(--muted); margin-bottom: 1rem; }
   .download-card .size { font-family: ui-monospace, "Courier New", monospace; font-size: .74rem; color: #64748b; margin-bottom: 1.1rem; }
   .download-card .aviso { font-size: .78rem; color: var(--muted); margin-bottom: 1rem; }
   .download-card .btn { margin-top: auto; width: 100%; }
   .par-vitrine { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem; align-items: center; margin-top: 1.4rem; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: var(--radius); background: #f8fafc; }
-  .par-arte { display: flex; align-items: flex-end; gap: 1rem; min-width: 0; }
+  .par-arte { display: flex; align-items: flex-start; gap: 1rem; min-width: 0; --arte-h: 168px; }
   .par-arte .arte { margin: 0; text-align: center; min-width: 0; }
   .par-texto { min-width: 0; }
+  .par-arte picture { display: block; }
   .par-arte img { display: block; width: 100%; height: auto; }
-  .par-arte .arte-gaspar { width: 168px; }
-  .par-arte .arte-gasparzinho { width: 160px; }
+  /* A arte do Gaspar é quadrada e a do Gasparzinho é 4:3: a largura segue a proporção para as alturas saírem iguais. */
+  .par-arte .arte-gaspar { width: var(--arte-h); }
+  .par-arte .arte-gasparzinho { width: calc(var(--arte-h) * 4 / 3); }
   .par-arte .rotulo { display: block; font-size: .7rem; color: var(--muted); margin-top: .4rem; }
   .par-texto h3 { font-size: 1.02rem; margin: 0 0 .4rem; }
   .par-texto p { font-size: .88rem; color: #475569; margin: 0 0 .55rem; }
@@ -372,7 +386,7 @@
   details p { padding: 0 0 1.1rem; font-size: .9rem; color: var(--slate); }
 
   /* CTA final e rodapé */
-  .cta-final { background: linear-gradient(135deg, #047857, #10b981); color: #fff; text-align: center; padding: clamp(3rem, 6vw, 4.6rem) 0; }
+  .cta-final { background: linear-gradient(135deg, var(--green-900), var(--green-700)); color: #fff; text-align: center; padding: clamp(3rem, 6vw, 4.6rem) 0; }
   .cta-final h2 { color: #fff; font-size: clamp(1.8rem, 3.4vw, 2.6rem); margin-bottom: .8rem; }
   .cta-final p { color: #d1fae5; font-size: 1.06rem; max-width: 44ch; margin: 0 auto 1.6rem; }
   .site-footer { background: #0f172a; color: #cbd5e1; padding: 3rem 0 1.6rem; }
@@ -402,7 +416,7 @@
     .hero-lead { margin-left: auto; margin-right: auto; }
     .chips, .hero-actions { justify-content: center; }
     .hero-art { order: -1; min-height: 240px; }
-    .hero-art .mascote { width: min(260px, 62%); }
+    .hero-duo { width: min(262px, 76%); }
     .split { grid-template-columns: 1fr; }
     .steps { grid-template-columns: 1fr; }
     .footer-grid { grid-template-columns: 1fr 1fr; }
@@ -427,10 +441,12 @@
   @media (max-width: 520px) {
     .grid-4 { grid-template-columns: 1fr; }
     .hero-actions .btn { width: 100%; }
+    .hero-art { min-height: 190px; }
+    .hero-duo { width: min(196px, 80%); }
+    .hero-grid { padding-block: clamp(1.5rem, 5vw, 2.4rem); gap: 1rem; }
+    .hero-actions { margin-top: 1.25rem; }
     .status-strip .inner { justify-content: flex-start; }
-    .par-arte { gap: .7rem; }
-    .par-arte .arte-gaspar { width: 128px; }
-    .par-arte .arte-gasparzinho { width: 122px; }
+    .par-arte { gap: .7rem; --arte-h: 128px; }
   }
 </style>
 <script>document.documentElement.classList.add("js");</script>
@@ -474,13 +490,14 @@
         <div class="chips">
           <span class="chip"><span class="dot" aria-hidden="true"></span> Grátis e de código aberto</span>
           <span class="chip">Windows e Linux</span>
+          <span class="chip">Par com o celular da loja</span>
           <span class="chip">Sem mensalidade por mensagem</span>
         </div>
         <p class="pixel">Mascote oficial da Cara Core</p>
         <h1 id="titulo-hero">O recado do caixa sai pelo <em>celular da loja</em>.</h1>
         <p class="hero-lead">
-          O Gaspar manda o aviso no celular que já está na sua conta, usando o chip e o plano da loja.
-          Sem mensalidade por mensagem e sem servidor de terceiros no caminho.
+          O Gaspar roda no computador da loja e o Gasparzinho envia o recado pelo celular — um não avisa sem o outro.
+          O aviso sai pelo chip e pelo plano que você já paga, sem mensalidade por mensagem e sem servidor de terceiros no caminho.
           Hoje quem aperta o enviar é você, no painel dele; o PDV chamar o Gaspar sozinho ainda não tem
           versão nem data combinadas.
         </p>
@@ -489,16 +506,29 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
             Baixar para Windows
           </a>
+          <a class="btn btn-light" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.6"/><path d="M10.6 18.4h2.8"/></svg>
+            Baixar o Gasparzinho
+          </a>
           <a class="btn btn-ghost" href="#mascote">Conhecer o mascote</a>
         </div>
-        <p class="hero-note">Instale, abra e deixe o Gaspar trabalhar. Sem mensalidade, sem anúncio e sem cadastro — o recado sai pela rede Wi-Fi da loja.</p>
+        <p class="hero-note">Instale o Gaspar no computador e o Gasparzinho no celular. Sem mensalidade, sem anúncio e sem cadastro — o recado sai pela rede Wi-Fi da loja.</p>
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="halo"></div>
         <span class="pixel-star a"></span>
         <span class="pixel-star b"></span>
         <span class="pixel-star c"></span>
-        <img class="mascote" src="assets/gaspar.png" alt="" width="512" height="512">
+        <div class="hero-duo">
+          <img class="mascote" src="assets/gaspar.png" alt="" width="512" height="512">
+          <figure class="fig-par">
+            <picture>
+              <source srcset="assets/gasparzinho-produto-v2.webp" type="image/webp">
+              <img src="assets/gasparzinho-produto-v2.png" alt="" width="1024" height="768">
+            </picture>
+            <figcaption>Gasparzinho</figcaption>
+          </figure>
+        </div>
       </div>
     </div>
   </section>
@@ -752,12 +782,13 @@
           <p class="size">Gaspar-1.7.4-amd64.AppImage · 30 MB</p>
           <a class="btn btn-outline" href="https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/Gaspar-1.7.4-amd64.AppImage">Baixar AppImage</a>
         </article>
-        <article class="download-card">
+        <article class="download-card highlight">
+          <span class="selo">Par do Gaspar</span>
           <h3>Celular Android</h3>
           <p class="os">Gasparzinho 1.8, publicada em 28/12/2026 · Android 7+ · feita para acompanhar o Gaspar 1.7.4</p>
           <p class="size">pdv-sms-enviar-1.8-release.apk · 2.073.273 bytes · SHA-256 publicado na Central</p>
           <p class="aviso">O pacote do celular não sai desta loja: a Central de Downloads da Cara Core é quem publica o link, o tamanho e o SHA-256. As versões anteriores (1.7 e 2.0) continuam publicadas nas releases do GitHub.</p>
-          <a class="btn btn-outline" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">Pegar o Gasparzinho na Central de Downloads</a>
+          <a class="btn btn-primary" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">Pegar o Gasparzinho na Central de Downloads</a>
         </article>
       </div>
       <div class="par-vitrine">
@@ -767,7 +798,10 @@
             <span class="rotulo">Gaspar · computador · 1.7.4</span>
           </div>
           <div class="arte arte-gasparzinho">
-            <img src="assets/gasparzinho-produto-v2.png" alt="Gasparzinho, o aplicativo que envia o recado pelo celular da loja" width="1024" height="768">
+            <picture>
+              <source srcset="assets/gasparzinho-produto-v2.webp" type="image/webp">
+              <img src="assets/gasparzinho-produto-v2.png" alt="Gasparzinho, o aplicativo que envia o recado pelo celular da loja" width="1024" height="768">
+            </picture>
             <span class="rotulo">Gasparzinho · celular · 1.8</span>
           </div>
         </div>
@@ -866,9 +900,12 @@
   <!-- CTA FINAL -->
   <section class="cta-final" aria-labelledby="titulo-final">
     <div class="container">
-      <h2 id="titulo-final">Coloque o Gaspar no seu computador.</h2>
+      <h2 id="titulo-final">Coloque o Gaspar no computador e o Gasparzinho no celular.</h2>
       <p>Grátis, sem mensalidade e sem anúncios. Instale no computador da loja, pareie o celular e deixe o recado sair por ele.</p>
-      <a class="btn btn-light" href="#baixar">Baixar para Windows</a>
+      <div class="hero-actions" style="justify-content:center;margin-top:0">
+        <a class="btn btn-light" href="#baixar">Baixar para Windows</a>
+        <a class="btn btn-light" href="https://download.caracore.com.br/download.html#gasparzinho" target="_blank" rel="noopener noreferrer">Baixar o Gasparzinho</a>
+      </div>
       <p style="margin-top:1rem;font-size:.86rem;color:#d1fae5">Dúvidas: <a href="mailto:suporte@caracore.com.br" style="color:#fff">suporte@caracore.com.br</a>.</p>
     </div>
   </section>
