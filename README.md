@@ -244,6 +244,63 @@ Gaspar consulta apenas o canal oficial de atualização e não envia dados seus,
 de venda ou de SMS. Não compartilhe a pasta de dados: ela guarda o token do
 pareamento do celular.
 
+## Transparência técnica: o BlackBox e o bloqueio de telemetria
+
+O BlackBox é a ferramenta opcional que vem no instalador. Como ele mexe numa
+configuração do sistema, a explicação aqui é direta — em tom de manual, sem
+eufemismo e sem alarme.
+
+**O que o BlackBox é.** Um utilitário local de conveniência e privacidade, sem
+comportamento oculto: não instala serviço, não cria tarefa agendada, não abre
+porta de rede, não se copia para fora da pasta do programa, não coleta dado
+nenhum e não faz nenhuma requisição de rede por conta própria. O executável
+nasce do código aberto deste repositório (`gaspar/blackbox.py` e
+`gaspar/telemetry_hosts.py`), auditável linha a linha sob GPL-3.0.
+
+**O mecanismo real.** Ao clicar em "Aplicar bloqueio", ele grava no arquivo
+`hosts` do sistema (`C:\Windows\System32\drivers\etc\hosts` no Windows,
+`/etc/hosts` no Linux) um único bloco demarcado, entre os marcadores
+`# BLOCK TELEMETRIA - INICIO (Cara Core Black-Box)` e `# BLOCK TELEMETRIA - FIM`.
+Dentro do bloco, cada linha aponta um dos **34 domínios** de telemetria para
+`0.0.0.0`. Fora do bloco nada é tocado: entradas de Docker/WSL ou da própria
+rede continuam intactas, reaplicar não duplica e "Remover bloqueio" devolve o
+conteúdo anterior. O botão "Atualizar cache DNS" executa `ipconfig /flushdns`
+(ou o comando equivalente no Linux) somente quando você clica. A lista efetiva
+é sempre a da fonte auditada desta versão (34 nesta linha 1.7), não o texto
+deste README.
+
+**Quando ele age.** Só por opt-in manual e com confirmação prévia. Antes de
+gravar ou remover, um diálogo exibe o impacto da operação, o aviso de que o
+arquivo `hosts` será alterado com privilégios elevados e a lista completa dos
+domínios; recusar não muda nada e fica registrado como cancelamento. Sem o
+"Sim" no UAC do Windows (no Linux, o `pkexec`), nada é gravado. O app
+Gasparzinho no celular não altera o arquivo `hosts` do PC, não executa nada
+por conta própria no computador e não faz coleta nem bloqueio silencioso de
+tráfego — ele apenas recebe as mensagens do computador pareado.
+
+**Log auditável e aviso de limpeza (novidade da 1.7.5).** Cada operação —
+aplicar, remover, atualizar o DNS, além de cancelamentos e falhas — é gravada
+com data e hora no arquivo `blackbox_log.txt`, na pasta de dados. Desligar ou
+desinstalar o Gaspar **não** remove o bloco demarcado do `hosts`: se você
+aplicou o bloqueio, reabra o BlackBox e use "Remover bloqueio" antes, para não
+deixar resíduos ativos no sistema. Na 1.7.4 nada disso existia: não havia
+confirmação antes de gravar, nem lista de domínios na tela, nem log em arquivo.
+
+**Natureza e responsabilidade.** O BlackBox é um utilitário local de
+conveniência e privacidade, usado sob responsabilidade de quem o aplica, em
+máquina própria ou devidamente autorizada. Ele não constitui garantia legal,
+consultoria jurídica, nem isenção de conformidade de terceiros: obrigações da
+LGPD, do GDPR ou de políticas corporativas da rede onde o Gaspar roda continuam
+valendo e podem exigir autorização do dono da rede antes de qualquer alteração
+de configuração.
+
+**Roteiro futuro (sem promessa vinculante de entrega).**
+
+- **v2.0 (prevista para 18 de junho de 2027):** revisão arquitetural do fluxo e
+  dos controles de telemetria, junto da nova versão do desktop. Esta 1.7.5 é
+  apenas a manutenção pontual da linha 1.7 e não antecipa a 2.0; a data é
+  planejamento editorial do roteiro, não compromisso de entrega.
+
 ## O que vem na próxima versão
 
 O que ainda **não** está nos instaladores publicados:
@@ -290,9 +347,12 @@ porque altera o arquivo `hosts` do sistema.
 
 **O que é o BlackBox?**
 É uma ferramenta opcional que bloqueia domínios de telemetria da Microsoft, do
-VS Code/Cursor, do Azure e do Application Insights. O bloqueio é reversível, mas
+VS Code/Cursor, do Azure e do Application Insights. Desde a 1.7.5 ele mostra uma
+confirmação prévia com a lista completa dos domínios antes de gravar e registra
+cada ação em log datado. O bloqueio é reversível, mas
 pode impedir login na Microsoft e instalação de extensões enquanto estiver
-ativo. Leia o guia completo em [wiki.caracore.com.br/gaspar/blackbox.html](https://wiki.caracore.com.br/gaspar/blackbox.html).
+ativo. A explicação completa está na seção **Transparência técnica** acima;
+Leia o guia completo em [wiki.caracore.com.br/gaspar/blackbox.html](https://wiki.caracore.com.br/gaspar/blackbox.html).
 
 **Funciona no Linux?**
 Sim, em sessões X11 ou XWayland. Em Wayland puro, o recorte do mascote e o
