@@ -175,6 +175,10 @@ python run_blackbox.py       # abre o BlackBox diretamente
 
 O BlackBox pede elevação: UAC no Windows, `pkexec` no Linux. Sem privilégios de administrador ele não altera o arquivo `hosts`.
 
+Antes de gravar — aplicar ou remover — a janela exibe um diálogo de confirmação com o impacto da operação, o aviso de que o `hosts` será alterado com privilégios elevados e a lista completa de domínios do bloco. Recusar não altera nada e fica registrado como cancelamento. Cada ação (aplicar, remover, flush, cancelamento e falha) é gravada com data e hora em `blackbox_log.txt`, na pasta de dados do usuário (`paths.data_dir()`).
+
+Aviso de limpeza: desligar ou desinstalar o Gaspar **não** remove o bloco demarcado do `hosts`. Quem decidiu pelo bloqueio deve reabrir o BlackBox e usar **Remover bloqueio** antes da desinstalação; caso contrário, as linhas `0.0.0.0` continuam ativas no sistema. As demais entradas do arquivo — inclusive as criadas por Docker e WSL — nunca são tocadas: a escrita só acontece dentro dos marcadores `# BLOCK TELEMETRIA - INICIO/FIM`.
+
 ## Como a transparência e o click-through funcionam
 
 ### Windows

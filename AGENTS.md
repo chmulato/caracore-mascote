@@ -33,6 +33,20 @@ repositorio `caracore-mascote`. Regras permanentes de UX ficam na skill
   a cadeia so recebe o endereco. Toda falha de rede vira aviso simples, nunca
   traceback.
 
+## Linha de manutencao 1.7.5 (lote R-1 do BlackBox, registrada em 29/12)
+
+- Correcoes pontuais da linha publicada 1.7, cortadas a partir da tag
+  `gaspar-v1.7.4`, sem relacao com a reescrita 2.0: confirmacao previa (opt-in
+  explicito) antes de gravar ou remover o bloco no hosts, lista completa dos
+  dominios na janela e na confirmacao, log datado por acao em
+  `blackbox_log.txt` e aviso de limpeza ao desligar/desinstalar.
+- Estado: implementado na oficina deste tronco; empacotamento, tag
+  `gaspar-v1.7.5` e release continuam sendo do Release Builder.
+- O tronco do repositorio mantem `__version__ = "2.0.0"` (linha 2.0 em
+  desenvolvimento, Sprint 4). O marco publicado da linha 2.0 registrado pelo
+  dono e 18/06/2027 (planejamento, nao promessa), separado do corte 1.7.5:
+  sinalizar o lote R-1 como "2.0" contraria o codigo real.
+
 ## Proximo passo de UX antes de 30/12
 
 - Barra de progresso **autoconfigurante em 3 etapas**, detectando o que falta e

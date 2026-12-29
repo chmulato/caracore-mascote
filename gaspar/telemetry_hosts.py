@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
 import re
 import shutil
@@ -13,8 +14,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import paths
+
 MARKER_START = "# BLOCK TELEMETRIA - INICIO (Cara Core Black-Box)"
 MARKER_END = "# BLOCK TELEMETRIA - FIM"
+AUDIT_FILENAME = "blackbox_log.txt"
 
 DOMAINS = [
     "vortex.data.microsoft.com",
@@ -83,6 +87,27 @@ def has_block(content: str) -> bool:
     return MARKER_START in content and MARKER_END in content
 
 
+def audit_log_path() -> Path:
+    return paths.data_dir() / AUDIT_FILENAME
+
+
+def log_action(
+    acao: str,
+    status: str,
+    detalhe: str = "",
+    log_file: Path | None = None,
+) -> None:
+    """Registra uma linha datada por acao. Falha de log nunca derruba a operacao."""
+    try:
+        alvo = Path(log_file) if log_file else audit_log_path()
+        linha = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} - {acao} - {status} - {detalhe}"
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        with alvo.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(linha + "\n")
+    except (OSError, ValueError):
+        pass
+
+
 def _strip_block(content: str) -> str:
     pattern = re.escape(MARKER_START) + r".*?" + re.escape(MARKER_END) + r"\r?\n?"
     return re.sub(pattern, "", content, flags=re.DOTALL)
@@ -97,10 +122,11 @@ def _write_hosts(target: Path, content: str) -> str | None:
         return f"Nao foi possivel escrever {target}: {exc}"
 
 
-def apply_block(path: Path | None = None) -> str | None:
+def apply_block(path: Path | None = None, log_file: Path | None = None) -> str | None:
     target = path or hosts_path()
     content, error = read_hosts(target)
     if error:
+        log_action("aplicar", "falha", f"leitura de {target}: {error}", log_file)
         return f"Nao foi possivel ler {target}: {error}"
 
     newline = "\r\n" if "\r\n" in content else "\n"
@@ -109,23 +135,35 @@ def apply_block(path: Path | None = None) -> str | None:
     lines.extend(f"0.0.0.0 {domain}" for domain in DOMAINS)
     lines.append(MARKER_END)
     new_content = cleaned + newline * 2 + newline.join(lines) + newline
-    return _write_hosts(target, new_content)
+    write_error = _write_hosts(target, new_content)
+    if write_error:
+        log_action("aplicar", "falha", f"escrita em {target}: {write_error}", log_file)
+        return write_error
+    log_action("aplicar", "ok", f"{target} ({len(DOMAINS)} dominios)", log_file)
+    return None
 
 
-def remove_block(path: Path | None = None) -> str | None:
+def remove_block(path: Path | None = None, log_file: Path | None = None) -> str | None:
     target = path or hosts_path()
     content, error = read_hosts(target)
     if error:
+        log_action("remover", "falha", f"leitura de {target}: {error}", log_file)
         return f"Nao foi possivel ler {target}: {error}"
     if not has_block(content):
+        log_action("remover", "nada", f"sem bloco demarcado em {target}", log_file)
         return None
 
     newline = "\r\n" if "\r\n" in content else "\n"
     new_content = _strip_block(content).rstrip("\r\n") + newline
-    return _write_hosts(target, new_content)
+    write_error = _write_hosts(target, new_content)
+    if write_error:
+        log_action("remover", "falha", f"escrita em {target}: {write_error}", log_file)
+        return write_error
+    log_action("remover", "ok", f"bloco removido de {target}", log_file)
+    return None
 
 
-def flush_dns() -> str | None:
+def flush_dns(log_file: Path | None = None) -> str | None:
     if sys.platform == "win32":
         commands = [["ipconfig", "/flushdns"]]
     else:
@@ -152,10 +190,12 @@ def flush_dns() -> str | None:
             attempts.append(f"{command[0]}: {exc}")
             continue
         if result.returncode == 0:
+            log_action("flush", "ok", f"cache limpo via {command[0]}", log_file)
             return None
         attempts.append(f"{command[0]}: {result.stderr.strip() or result.returncode}")
 
     detail = "; ".join(attempts) if attempts else "nenhum comando disponivel"
+    log_action("flush", "falha", detail, log_file)
     return f"Falha ao atualizar o cache DNS ({detail})"
 
 
