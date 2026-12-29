@@ -74,6 +74,9 @@ def test_hosts() -> None:
     check(hosts.remove_block(target) is None, "hosts: remover bloco")
     final = target.read_text(encoding="utf-8")
     check(hosts.MARKER_START not in final and "127.0.0.1 localhost" in final, "hosts: conteudo original preservado")
+    trilha = hosts.audit_log_path().read_text(encoding="utf-8")
+    check("aplicar - ok" in trilha and "remover - ok" in trilha, "hosts: log auditavel por acao")
+    check(trilha.splitlines()[0][:4].isdigit(), "hosts: log com data")
 
 
 def test_engine_noop() -> None:

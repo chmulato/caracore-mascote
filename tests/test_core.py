@@ -189,6 +189,12 @@ class HostsTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8", newline="")
         return path
 
+    def ambiente_caseiro(self):
+        """Isola GASPAR_HOME e APPDATA em copia temporaria: log nunca sai da bancada."""
+        casa = tempfile.TemporaryDirectory()
+        self.addCleanup(casa.cleanup)
+        return mock.patch.dict(os.environ, {"GASPAR_HOME": casa.name, "APPDATA": casa.name})
+
     def test_read_error_is_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
             content, error = telemetry_hosts.read_hosts(Path(tmp) / "nao-existe")
@@ -226,28 +232,113 @@ class HostsTests(unittest.TestCase):
             self.assertNotIn(telemetry_hosts.MARKER_START, texto)
             self.assertIn("127.0.0.1 localhost", texto)
 
+    ALHEIAS = (
+        "# hosts\n127.0.0.1 localhost\n"
+        "192.168.65.2 host.docker.internal\n"
+        "# Added by Docker Desktop\n127.0.0.1 desktop.docker.io\n"
+        "172.25.10.4 wsl-disco.internal\n"
+    )
+
+    def test_preserva_entradas_docker_e_wsl(self):
+        def linhas_alheias(texto: str) -> list[str]:
+            bloco = []
+            em_bloco = False
+            for linha in texto.splitlines():
+                if linha == telemetry_hosts.MARKER_START:
+                    em_bloco = True
+                    continue
+                if linha == telemetry_hosts.MARKER_END:
+                    em_bloco = False
+                    continue
+                if not em_bloco and linha.strip():
+                    bloco.append(linha.rstrip("\r"))
+            return bloco
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_hosts(tmp, self.ALHEIAS)
+            antes = linhas_alheias(path.read_text(encoding="utf-8"))
+            self.assertIsNone(telemetry_hosts.apply_block(path))
+            meio = path.read_text(encoding="utf-8")
+            self.assertEqual(linhas_alheias(meio), antes)
+            self.assertEqual(meio.count(telemetry_hosts.MARKER_START), 1)
+            self.assertEqual(meio.count("0.0.0.0 "), len(telemetry_hosts.DOMAINS))
+            self.assertIsNone(telemetry_hosts.remove_block(path))
+            final = path.read_text(encoding="utf-8")
+            self.assertNotIn(telemetry_hosts.MARKER_START, final)
+            self.assertEqual(linhas_alheias(final), antes)
+
+    def test_log_auditavel_por_acao_em_copia_temporaria(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_hosts(tmp)
+            log = Path(tmp) / "audit" / "blackbox_log.txt"
+            ok = types.SimpleNamespace(returncode=0, stderr="")
+            with mock.patch.object(telemetry_hosts.shutil, "which", return_value="x"), mock.patch.object(
+                telemetry_hosts.subprocess, "run", return_value=ok
+            ):
+                self.assertIsNone(telemetry_hosts.apply_block(path, log_file=log))
+                self.assertIsNone(telemetry_hosts.flush_dns(log_file=log))
+                self.assertIsNone(telemetry_hosts.remove_block(path, log_file=log))
+                self.assertIsNone(telemetry_hosts.remove_block(path, log_file=log))
+            self.assertIsNotNone(telemetry_hosts.apply_block(Path(tmp) / "ausente", log_file=log))
+            trilha = log.read_text(encoding="utf-8")
+            self.assertIn("aplicar - ok", trilha)
+            self.assertIn("flush - ok - cache limpo", trilha)
+            self.assertIn("remover - ok", trilha)
+            self.assertIn("remover - nada", trilha)
+            self.assertIn("aplicar - falha", trilha)
+            for linha in trilha.strip().splitlines():
+                self.assertRegex(linha, r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} - ")
+
+    def test_log_action_nunca_interrompe_a_acao(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bloqueio = Path(tmp) / "hosts"
+            bloqueio.write_text("x", encoding="utf-8")
+            alvo_impossivel = bloqueio / "sub" / "blackbox_log.txt"
+            telemetry_hosts.log_action("aplicar", "cancelado", "teste", alvo_impossivel)
+            self.assertFalse(alvo_impossivel.exists())
+
     def test_flush_dns_reports_missing_commands(self):
-        with mock.patch.object(telemetry_hosts.shutil, "which", return_value=None):
+        with self.ambiente_caseiro(), mock.patch.object(
+            telemetry_hosts.shutil, "which", return_value=None
+        ):
             erro = telemetry_hosts.flush_dns()
             self.assertIn("nenhum comando disponivel", erro)
 
     def test_flush_dns_accepts_a_successful_command(self):
         ok = types.SimpleNamespace(returncode=0, stderr="")
-        with mock.patch.object(telemetry_hosts.shutil, "which", return_value="x"), mock.patch.object(
-            telemetry_hosts.subprocess, "run", return_value=ok
-        ):
+        with self.ambiente_caseiro(), mock.patch.object(
+            telemetry_hosts.shutil, "which", return_value="x"
+        ), mock.patch.object(telemetry_hosts.subprocess, "run", return_value=ok):
             self.assertIsNone(telemetry_hosts.flush_dns())
 
     def test_flush_dns_reports_failures(self):
         falha = types.SimpleNamespace(returncode=1, stderr="boom")
-        with mock.patch.object(telemetry_hosts.shutil, "which", return_value="x"), mock.patch.object(
-            telemetry_hosts.subprocess, "run", return_value=falha
-        ):
+        with self.ambiente_caseiro(), mock.patch.object(
+            telemetry_hosts.shutil, "which", return_value="x"
+        ), mock.patch.object(telemetry_hosts.subprocess, "run", return_value=falha):
             self.assertIn("boom", telemetry_hosts.flush_dns())
-        with mock.patch.object(telemetry_hosts.shutil, "which", return_value="x"), mock.patch.object(
-            telemetry_hosts.subprocess, "run", side_effect=RuntimeError("recusado")
-        ):
+        with self.ambiente_caseiro(), mock.patch.object(
+            telemetry_hosts.shutil, "which", return_value="x"
+        ), mock.patch.object(telemetry_hosts.subprocess, "run", side_effect=RuntimeError("recusado")):
             self.assertIn("recusado", telemetry_hosts.flush_dns())
+
+    def test_gaspar_home_invalido_nao_derruba_operacoes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home_ruim = Path(tmp) / "nao-e-diretorio"
+            home_ruim.write_text("x", encoding="utf-8")
+            path = self.make_hosts(tmp)
+            ok = types.SimpleNamespace(returncode=0, stderr="")
+            with mock.patch.dict(
+                os.environ, {"GASPAR_HOME": str(home_ruim), "APPDATA": str(home_ruim)}
+            ), mock.patch.object(telemetry_hosts.shutil, "which", return_value="x"), mock.patch.object(
+                telemetry_hosts.subprocess, "run", return_value=ok
+            ):
+                self.assertIsNone(telemetry_hosts.apply_block(path))
+                self.assertTrue(telemetry_hosts.has_block(path.read_text(encoding="utf-8")))
+                self.assertIsNone(telemetry_hosts.flush_dns())
+                self.assertIsNone(telemetry_hosts.remove_block(path))
+            self.assertFalse(telemetry_hosts.has_block(path.read_text(encoding="utf-8")))
+            self.assertFalse((home_ruim / "blackbox_log.txt").exists())
 
     def run_main(self, *args: str):
         saida, erro = io.StringIO(), io.StringIO()
@@ -483,6 +574,107 @@ class BlackBoxElevationTests(unittest.TestCase):
             ctypes, "windll", FakeWindll(erro=RuntimeError("negado")), create=True
         ):
             self.assertFalse(blackbox._relaunch_elevated())
+
+
+class BlackBoxConfirmationTests(unittest.TestCase):
+    def make_app(self):
+        app = object.__new__(blackbox.BlackBoxApp)
+        app.refresh_count = 0
+        app.refresh_status = lambda: setattr(app, "refresh_count", app.refresh_count + 1)
+        return app
+
+    def make_boxes(self, resposta):
+        vistos = []
+        fake = types.SimpleNamespace(
+            askyesno=lambda titulo, msg: (vistos.append(("ask", titulo, msg)), resposta)[1],
+            showinfo=lambda titulo, msg: vistos.append(("info", titulo, msg)),
+            showerror=lambda titulo, msg: vistos.append(("erro", titulo, msg)),
+        )
+        return fake, vistos
+
+    def test_texto_confirmacao_traz_lista_aviso_e_elevacao(self):
+        for acao in ("aplicar", "remover"):
+            texto = blackbox._texto_confirmacao(acao)
+            corpo = texto.split("Dominios do bloco:", 1)[1]
+            linhas = [linha.strip() for linha in corpo.splitlines() if linha.strip()]
+            for dominio in telemetry_hosts.DOMAINS:
+                self.assertIn(dominio, linhas)
+            self.assertLess(texto.index("residuos"), texto.index("Deseja continuar?"))
+            self.assertIn("ALTERADO com privilegios elevados", texto)
+            self.assertIn(str(telemetry_hosts.hosts_path()), texto)
+        self.assertIn("Docker/WSL", blackbox._texto_confirmacao("remover"))
+        self.assertIn("0.0.0.0", blackbox._texto_confirmacao("aplicar"))
+
+    def test_aplicar_recusado_loga_cancelado_e_nao_grava(self):
+        app = self.make_app()
+        fake, vistos = self.make_boxes(False)
+        with mock.patch.object(blackbox, "messagebox", fake), mock.patch.object(
+            blackbox, "apply_block"
+        ) as aplica, mock.patch.object(blackbox, "log_action") as reg:
+            app.on_apply()
+        self.assertEqual(vistos[0][0], "ask")
+        self.assertEqual(vistos[0][1], "Confirmar aplicacao")
+        aplica.assert_not_called()
+        reg.assert_called_once()
+        self.assertEqual(reg.call_args.args[:2], ("aplicar", "cancelado"))
+        self.assertEqual(app.refresh_count, 0)
+
+    def test_remover_recusado_loga_cancelado_e_nao_grava(self):
+        app = self.make_app()
+        fake, _ = self.make_boxes(False)
+        with mock.patch.object(blackbox, "messagebox", fake), mock.patch.object(
+            blackbox, "remove_block"
+        ) as remove, mock.patch.object(blackbox, "log_action") as reg:
+            app.on_remove()
+        remove.assert_not_called()
+        self.assertEqual(reg.call_args.args[:2], ("remover", "cancelado"))
+
+    def test_aplicar_confirmado_grava_refresca_e_confirma(self):
+        app = self.make_app()
+        fake, vistos = self.make_boxes(True)
+        with mock.patch.object(blackbox, "messagebox", fake), mock.patch.object(
+            blackbox, "apply_block", return_value=None
+        ) as aplica:
+            app.on_apply()
+        aplica.assert_called_once()
+        self.assertEqual(app.refresh_count, 1)
+        titulos = [v[1] for v in vistos if v[0] == "info"]
+        self.assertIn("Bloqueio aplicado", titulos)
+        msgs = " ".join(v[2] for v in vistos if v[0] == "info")
+        self.assertIn("residuos", msgs)
+
+    def test_remover_confirmado_grava_e_confirma(self):
+        app = self.make_app()
+        fake, vistos = self.make_boxes(True)
+        with mock.patch.object(blackbox, "messagebox", fake), mock.patch.object(
+            blackbox, "remove_block", return_value=None
+        ) as remove:
+            app.on_remove()
+        remove.assert_called_once()
+        self.assertEqual(app.refresh_count, 1)
+        infos = [v for v in vistos if v[0] == "info"]
+        self.assertIn("Bloqueio removido", [v[1] for v in infos])
+        self.assertIn("residuos", infos[0][2])
+
+    def test_erro_de_gravacao_mostra_erro_sem_refrescar(self):
+        app = self.make_app()
+        fake, vistos = self.make_boxes(True)
+        with mock.patch.object(blackbox, "messagebox", fake), mock.patch.object(
+            blackbox, "apply_block", return_value="nao foi possivel"
+        ):
+            app.on_apply()
+        self.assertEqual(app.refresh_count, 0)
+        self.assertIn("erro", [v[0] for v in vistos])
+
+    def test_mostra_dominios_enumera_todos_antes_de_decidir(self):
+        app = self.make_app()
+        fake, vistos = self.make_boxes(True)
+        with mock.patch.object(blackbox, "messagebox", fake):
+            app.on_show_domains()
+        titulo, msg = [v for v in vistos if v[0] == "info"][0][1:]
+        self.assertIn(str(len(telemetry_hosts.DOMAINS)), titulo)
+        for dominio in telemetry_hosts.DOMAINS:
+            self.assertIn(dominio, msg)
 
 
 class AppEntryTests(unittest.TestCase):
