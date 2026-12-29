@@ -13,9 +13,9 @@ você está usando o computador.
 |  |  |
 | --- | --- |
 | Branch oficial | **master** |
-| Versão publicada do Gaspar | **1.7.2** |
+| Versão publicada do Gaspar | **1.7.4** |
 | Aplicativo do celular publicado | **1.5** |
-| Download | [Release 1.7.2](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.2) |
+| Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
 | Licença | **MIT** |
 | Plataformas | **Windows 10/11** e **Linux (X11/XWayland)** |
 | Empresa | **Cara Core Informática** |
@@ -255,7 +255,7 @@ comportamento oculto: não instala serviço, não cria tarefa agendada, não abr
 porta de rede, não se copia para fora da pasta do programa, não coleta dado
 nenhum e não faz nenhuma requisição de rede por conta própria. O executável
 nasce do código aberto deste repositório (`gaspar/blackbox.py` e
-`gaspar/telemetry_hosts.py`), auditável linha a linha sob GPL-3.0.
+`gaspar/telemetry_hosts.py`), auditável linha a linha sob a licença MIT.
 
 **O mecanismo real.** Ao clicar em "Aplicar bloqueio", ele grava no arquivo
 `hosts` do sistema (`C:\Windows\System32\drivers\etc\hosts` no Windows,
@@ -423,12 +423,13 @@ código, compilação e empacotamento ficam no guia técnico.
 
 ## Para quem compila
 
-O código deste repositório é o da versão **1.7.4**, que reúne a cobertura de
-testes unitários e de ponta a ponta como controle de regressão e **ainda não
-está publicada**; a **publicada** é a 1.7.3, que está nos instaladores para
-download. Para usar a ponte de SMS, o
-celular também precisa do aplicativo **1.5** (pasta `android/`), que lê o pedido
-cifrado e já está publicado. As
+O código desta branch é o corte da versão **1.7.5**, feito a partir da **1.7.4**
+— esta, sim, **publicada** nos instaladores para download. A 1.7.5 traz o lote
+de transparência do BlackBox (confirmação prévia, lista completa dos **34
+domínios** do bloco, log datado por ação e aviso de limpeza) e **ainda não está
+publicada**; o download vigente continua sendo o da 1.7.4. Para usar a ponte de
+SMS, o celular também precisa do aplicativo **1.5** (pasta `android/`), que lê o
+pedido cifrado e já está publicado. As
 instruções estão em [manual-tecnico/tecnico.md](manual-tecnico/tecnico.md) e
 [android/README.md](android/README.md).
 

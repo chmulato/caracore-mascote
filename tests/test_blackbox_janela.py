@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Cara Core Informática - Christian Vladimir Uhdre Mulato
 
 """Testes de comportamento da janela do Gaspar BlackBox (Tk real).
