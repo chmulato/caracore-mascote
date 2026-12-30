@@ -13,9 +13,9 @@ você está usando o computador.
 |  |  |
 | --- | --- |
 | Branch oficial | **master** |
-| Versão publicada do Gaspar | **1.7.4** |
+| Versão publicada do Gaspar | **1.7.6** |
 | Aplicativo do celular publicado | **1.5** |
-| Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
+| Download | [Release 1.7.6](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.6) |
 | Licença | **MIT** |
 | Plataformas | **Windows 10/11** e **Linux (X11/XWayland)** |
 | Empresa | **Cara Core Informática** |
@@ -278,7 +278,7 @@ Gasparzinho no celular não altera o arquivo `hosts` do PC, não executa nada
 por conta própria no computador e não faz coleta nem bloqueio silencioso de
 tráfego — ele apenas recebe as mensagens do computador pareado.
 
-**Log auditável e aviso de limpeza (novidade da 1.7.5).** Cada operação —
+**Log auditável e aviso de limpeza (novidade da 1.7.6).** Cada operação —
 aplicar, remover, atualizar o DNS, além de cancelamentos e falhas — é gravada
 com data e hora no arquivo `blackbox_log.txt`, na pasta de dados. Desligar ou
 desinstalar o Gaspar **não** remove o bloco demarcado do `hosts`: se você
@@ -297,7 +297,7 @@ de configuração.
 **Roteiro futuro (sem promessa vinculante de entrega).**
 
 - **v2.0 (prevista para 18 de junho de 2027):** revisão arquitetural do fluxo e
-  dos controles de telemetria, junto da nova versão do desktop. Esta 1.7.5 é
+  dos controles de telemetria, junto da nova versão do desktop. Esta 1.7.6 é
   apenas a manutenção pontual da linha 1.7 e não antecipa a 2.0; a data é
   planejamento editorial do roteiro, não compromisso de entrega.
 
@@ -347,7 +347,7 @@ porque altera o arquivo `hosts` do sistema.
 
 **O que é o BlackBox?**
 É uma ferramenta opcional que bloqueia domínios de telemetria da Microsoft, do
-VS Code/Cursor, do Azure e do Application Insights. Desde a 1.7.5 ele mostra uma
+VS Code/Cursor, do Azure e do Application Insights. Desde a 1.7.6 ele mostra uma
 confirmação prévia com a lista completa dos domínios antes de gravar e registra
 cada ação em log datado. O bloqueio é reversível, mas
 pode impedir login na Microsoft e instalação de extensões enquanto estiver
@@ -423,11 +423,16 @@ código, compilação e empacotamento ficam no guia técnico.
 
 ## Para quem compila
 
-O código desta branch é o corte da versão **1.7.5**, feito a partir da **1.7.4**
-— esta, sim, **publicada** nos instaladores para download. A 1.7.5 traz o lote
-de transparência do BlackBox (confirmação prévia, lista completa dos **34
-domínios** do bloco, log datado por ação e aviso de limpeza) e **ainda não está
-publicada**; o download vigente continua sendo o da 1.7.4. Para usar a ponte de
+O código desta branch é o corte da versão **1.7.6**, feito a partir da **1.7.4**.
+A 1.7.6 traz o lote de transparência do BlackBox (confirmação prévia, lista
+completa dos **34 domínios** do bloco, log datado por ação e aviso de limpeza) e
+está **publicada** desde 30 de dezembro de 2026 na
+[Release 1.7.6](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.6)
+(`503685727`), com o `SHA256SUMS.txt` dos instaladores assinado por duas chaves
+de custódia e servido em
+[gaspar.caracore.com.br/SHA256SUMS.txt](https://gaspar.caracore.com.br/SHA256SUMS.txt).
+O mesmo lote chegou a ser preparado como **1.7.5**, que **permaneceu rascunho não
+publicado** (`503006459`) e foi substituído pela 1.7.6. Para usar a ponte de
 SMS, o celular também precisa do aplicativo **1.5** (pasta `android/`), que lê o
 pedido cifrado e já está publicado. As
 instruções estão em [manual-tecnico/tecnico.md](manual-tecnico/tecnico.md) e
