@@ -174,3 +174,7 @@ $RECYCLE.BIN/
 # ============================================================================
 # Imagens geradas para estudo de estilo; nao fazem parte do produto.
 vibe_images/
+
+# Evidencias de bancada (sondas, mordidas, backups de README, registros de
+# auditoria). Moram so na estacao; nunca vao para branch de release.
+.auditoria/

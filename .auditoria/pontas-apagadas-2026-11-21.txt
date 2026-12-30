@@ -1,8 +1,0 @@
-# Pontas locais apagadas em 21/11/2026 (PRs mesclados por squash)
-# Recuperavel por SHA enquanto o objeto viver no repositorio:
-ef50b49e26a9fd3376dac77da3f7970fca4e063e feat/gaspar-2.0-beta
-acedd9edc658bdaac1c23396217a754f14ddc8b9 feat/gaspar-2.0-beta-b2
-d4cad6bf03a2fb723608be2d04fda0675b4e60dd feat/gaspar-2.0-beta-b3
-8db2eb2c806172db357f3a163a79600c79152233 feat/gaspar-2.0-beta-b4
-b0c7957a3040033d744c2fa673ccdbb5bd56a65c feat/gaspar-2.0-beta-b6a
-# NAO apagadas: fix/padroes-seguros (PR #5 aberto), master, fix/d1-d2-reserva-e-rollback (PR #16 aberto)
