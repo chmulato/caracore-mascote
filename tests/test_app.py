@@ -806,6 +806,67 @@ class AtualizacaoTests(PainelBase):
         self.assertIsNotNone(self.app.update_info)
         self.assertEqual(self.app.update_frame.winfo_manager(), "")
 
+    def test_versao_adiada_atualiza_o_estado_e_oferece_a_bandeja(self):
+        # A perna que faltava: esconder o banner nao pode significar perder a versao.
+        bandeja = FakeTray()
+        self.app.tray_icon = bandeja
+        updates.salvar_estado(deferred_version="1.8.0")
+        self.app.mostrar_atualizacao(self.info())
+        self.assertEqual(self.app.update_info.versao, "1.8.0")
+        self.assertGreaterEqual(bandeja.menu_updates, 1)
+        self.assertEqual(self.app.update_frame.winfo_manager(), "")
+        self.assertEqual(bandeja.notifications, [])
+
+    def test_bandeja_abre_a_versao_por_cima_do_aviso_de_canal(self):
+        # Clique explicito na bandeja: a versao adiada ocupa a linha, senao o painel
+        # abre mostrando o aviso antigo enquanto o menu oferece a nova.
+        updates.salvar_estado(deferred_version="1.8.0")
+        self.app.mostrar_atualizacao(self.info())
+        self.app.mostrar_canal_indisponivel("fora do ar")
+        self.assertIn("pagina de download", self.app.update_detail_var.get())
+        with mock.patch("sys.platform", "win32"):
+            self.app.show_update()
+        self.assertEqual(self.app.update_frame.winfo_manager(), "pack")
+        self.assertIn("SHA-256: " + "a" * 64, self.app.update_detail_var.get())
+        self.assertNotIn("pagina de download", self.app.update_detail_var.get())
+        self.assertEqual(self.app.update_now_button.cget("text"), "Atualizar agora")
+
+    def test_vigia_adia_ultima_versao_e_o_fallback_continua_visivel(self):
+        # Ressalva V-2: consulta OK que resulta em versao adiada + consulta seguinte
+        # que falha. A versao segue na bandeja e a porta manual volta com o motivo novo.
+        updates.salvar_estado(deferred_version="1.8.0")
+        vigia = updates.Vigia(self.app, mock.Mock())
+        with mock.patch.object(
+            updates, "consultar_com_origem", return_value=(self.info(), updates.CANAL_URLS[0])
+        ):
+            vigia._consultar()
+            self.pump()
+        self.assertEqual(self.app.update_info.versao, "1.8.0")
+        self.assertEqual(self.app.update_frame.winfo_manager(), "")
+        with mock.patch.object(
+            updates,
+            "consultar_com_origem",
+            side_effect=updates.FalhaAtualizacao("tempo esgotado"),
+        ):
+            vigia._consultar()
+            self.pump()
+        self.assertEqual(self.app.update_frame.winfo_manager(), "pack")
+        self.assertIn("tempo esgotado", self.app.update_detail_var.get())
+        self.assertIn(updates.PAGINA_DOWNLOAD, self.app.update_detail_var.get())
+        self.assertEqual(self.app.update_now_button.cget("text"), "Abrir pagina de download")
+        self.assertEqual(self.app.update_info.versao, "1.8.0")
+
+    def test_depois_com_o_canal_mudo_nao_esconde_a_porta_manual(self):
+        # "Depois" fica clicivel com o fallback na tela: esconder a linha ali
+        # deixaria o usuario sem nenhum caminho de instalacao.
+        updates.salvar_estado(deferred_version="1.8.0")
+        self.app.mostrar_atualizacao(self.info())
+        self.app.mostrar_canal_indisponivel("fora do ar")
+        self.app._on_update_later()
+        self.assertEqual(self.app.update_frame.winfo_manager(), "pack")
+        self.assertIn(updates.PAGINA_DOWNLOAD, self.app.update_detail_var.get())
+        self.assertEqual(self.estado()["deferred_version"], "1.8.0")
+
     def test_bandeja_avisa_uma_vez_so(self):
         bandeja = FakeTray()
         self.app.tray_icon = bandeja
@@ -837,6 +898,107 @@ class AtualizacaoTests(PainelBase):
         self.app._on_update_later()
         self.assertEqual(self.estado()["deferred_version"], "1.8.0")
         self.assertEqual(self.app.update_frame.winfo_manager(), "")
+
+    def test_aviso_mostra_tamanho_hash_e_novidades(self):
+        self.app.mostrar_atualizacao(self.info(tamanho=32710477, sha256="a" * 64))
+        detalhe = self.app.update_detail_var.get()
+        self.assertIn("32.710.477 B", detalhe)
+        self.assertIn("(31,2 MB)", detalhe)
+        self.assertIn("SHA-256: " + "a" * 64, detalhe)
+        self.assertIn("Novidades: Correcoes.", detalhe)
+
+    def test_campo_de_detalhe_fica_visivel_de_fato(self):
+        # StringVar sem rotulo em pack e o buraco: o teste de cima passaria verde
+        # com a informacao existindo so na memoria.
+        self.app.mostrar_atualizacao(self.info())
+        self.assertEqual(self.app.update_detail_label.winfo_manager(), "pack")
+        self.assertEqual(
+            str(self.app.update_detail_label.cget("textvariable")),
+            str(self.app.update_detail_var),
+        )
+
+    def test_aviso_nao_baixa_nada_sem_clique(self):
+        # A testemunha ve o que foi AGENDADO para a thread da UI, nao apenas o que nao
+        # rodou: download disparado pelo aviso aparece aqui como callback extra.
+        with mock.patch("sys.platform", "win32"), mock.patch.object(
+            self.app, "_baixar_atualizacao"
+        ) as baixar, mock.patch.object(updates, "baixar_instalador") as instalador, mock.patch.object(
+            self.app, "ui"
+        ) as agendados:
+            self.app.mostrar_atualizacao(self.info())
+        nomes = [getattr(chamada.args[0], "__name__", "") for chamada in agendados.call_args_list]
+        # Medido nesta fixture: mostrar o aviso nao agenda nenhum callback de thread.
+        # Se um dia o aviso passar a agendar algo, a lista cresce e a perna reclama --
+        # ai se filtra por nome o que e log e o que e download, download continua vazio.
+        self.assertEqual(nomes, [])
+        baixar.assert_not_called()
+        instalador.assert_not_called()
+        self.assertIsNone(self.app._update_worker)
+        self.assertNotIn("Baixando", self.app.update_status_var.get())
+
+    def test_canal_indisponivel_mostra_o_fallback_manual(self):
+        self.app.mostrar_canal_indisponivel("tempo esgotado")
+        self.assertEqual(self.app.update_frame.winfo_manager(), "pack")
+        self.assertIn("tempo esgotado", self.app.update_detail_var.get())
+        self.assertIn(updates.PAGINA_DOWNLOAD, self.app.update_detail_var.get())
+        self.assertEqual(self.app.update_now_button.cget("text"), "Abrir pagina de download")
+        self.assertEqual(str(self.app.update_skip_button.cget("state")), str(tk.DISABLED))
+        self.assertEqual(str(self.app.update_notes_button.cget("state")), str(tk.DISABLED))
+
+    def test_botao_do_fallback_abre_a_pagina(self):
+        self.app.mostrar_canal_indisponivel("canal fora do ar")
+        with mock.patch.object(app_module.updates, "abrir_pagina", return_value=True) as abrir:
+            self.app._on_update_now()
+        abrir.assert_called_once_with(updates.PAGINA_DOWNLOAD)
+
+    def test_fallback_sem_navegador_deixa_o_endereco_escrito(self):
+        self.app.mostrar_canal_indisponivel("canal fora do ar")
+        with mock.patch.object(app_module.updates, "abrir_pagina", return_value=False):
+            self.app._on_update_now()
+        self.assertIn(updates.PAGINA_DOWNLOAD, self.app.update_status_var.get())
+
+    def test_sem_aviso_e_sem_fallback_o_botao_nao_faz_nada(self):
+        with mock.patch.object(app_module.updates, "abrir_pagina") as abrir, mock.patch.object(
+            self.app, "_baixar_atualizacao"
+        ) as baixar:
+            self.app._on_update_now()
+        abrir.assert_not_called()
+        baixar.assert_not_called()
+
+    def test_versao_nova_vence_o_aviso_de_canal(self):
+        self.app.mostrar_canal_indisponivel("canal fora do ar")
+        with mock.patch("sys.platform", "win32"):
+            self.app.mostrar_atualizacao(self.info())
+        self.assertEqual(self.app._banner_de, "versao")
+        self.assertEqual(self.app.update_now_button.cget("text"), "Atualizar agora")
+        self.assertIn("SHA-256: " + "a" * 64, self.app.update_detail_var.get())
+
+    def test_canal_respondido_esconde_so_o_aviso_de_canal(self):
+        self.app.mostrar_canal_indisponivel("canal fora do ar")
+        self.app.fechar_aviso_de_canal()
+        self.assertEqual(self.app.update_frame.winfo_manager(), "")
+        self.assertEqual(self.app._banner_de, "")
+
+    def test_o_botao_do_fallback_abre_a_pagina_mesmo_com_versao_adiada(self):
+        # A linha e do canal e o botao diz "Abrir pagina de download": com a versao
+        # adiada morando so na bandeja, clicar nele nao pode virar download.
+        updates.salvar_estado(deferred_version="1.8.0")
+        self.app.mostrar_atualizacao(self.info())
+        self.app.mostrar_canal_indisponivel("fora do ar")
+        with mock.patch("sys.platform", "win32"), mock.patch.object(
+            app_module.updates, "abrir_pagina", return_value=True
+        ) as abrir, mock.patch.object(self.app, "_baixar_atualizacao") as baixar, mock.patch.object(
+            updates, "baixar_instalador"
+        ) as instalador:
+            self.app._on_update_now()
+        abrir.assert_called_once_with(updates.PAGINA_DOWNLOAD)
+        baixar.assert_not_called()
+        instalador.assert_not_called()
+
+    def test_fechar_aviso_de_canal_nao_esconde_aviso_de_versao(self):
+        self.app.mostrar_atualizacao(self.info())
+        self.app.fechar_aviso_de_canal()
+        self.assertEqual(self.app.update_frame.winfo_manager(), "pack")
 
     def test_pular_versao(self):
         self.app.mostrar_atualizacao(self.info())
@@ -917,6 +1079,37 @@ class AtualizacaoTests(PainelBase):
             self.app._baixar_atualizacao(info)
             self.pump()
         self.assertIn("erro inesperado (RuntimeError)", self.app.update_status_var.get())
+
+    def test_falha_do_download_mantem_o_endereco_do_pacote_a_vista(self):
+        info = self.info()
+        self.app.mostrar_atualizacao(info)
+        with mock.patch.object(
+            app_module.updates, "baixar_instalador", side_effect=updates.FalhaAtualizacao("tempo esgotado")
+        ):
+            self.app._baixar_atualizacao(info)
+            self.pump()
+        status = self.app.update_status_var.get()
+        self.assertIn("tempo esgotado", status)
+        self.assertIn("https://exemplo/Gaspar-1.8.0.exe", status)
+
+    def test_falha_sem_versao_na_mao_aponta_a_pagina(self):
+        self.app.update_info = None
+        self.app._update_falhou("1.8.0", "pacote sumiu do disco")
+        self.assertIn(updates.PAGINA_DOWNLOAD, self.app.update_status_var.get())
+
+    def test_hash_que_nao_confere_nao_entrega_ao_instalador(self):
+        info = self.info()
+        self.app.mostrar_atualizacao(info)
+        with mock.patch.object(
+            app_module.updates,
+            "baixar_instalador",
+            side_effect=updates.FalhaAtualizacao("SHA-256 do pacote nao confere"),
+        ), mock.patch.object(app_module.updates, "aplicar_windows") as aplicar:
+            self.app._baixar_atualizacao(info)
+            self.pump()
+        aplicar.assert_not_called()
+        self.assertNotIn("pending_version", self.estado())
+        self.assertFalse(self.app.closing)
 
     def test_instalar_recusa_versao_diferente(self):
         self.app.mostrar_atualizacao(self.info())

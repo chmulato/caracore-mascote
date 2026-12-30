@@ -56,7 +56,7 @@ def payload_teste(versao: str = "1.7.1", **campos) -> dict:
         "published_at": "2026-11-12T10:00:00Z",
         "mandatory": False,
         "min_supported": "1.7.0",
-        "notes_url": "https://gaspar.caracore.com.br/",
+        "notes_url": updates.PAGINA_DOWNLOAD,
         "releaseNotes": "Correcoes desta versao.",
         "assets": {
             "windows-setup": {
@@ -194,6 +194,72 @@ class AvaliacaoTest(unittest.TestCase):
         )
         with self.assertRaises(updates.FalhaAtualizacao):
             updates.avaliar(sem_setup, "1.7.0")
+
+
+class ResumoPacoteTest(unittest.TestCase):
+    """O bloco que o aviso mostra: tamanho, SHA-256 e novidades do pacote.
+
+    Existe porque o manifesto ja traz os tres campos e a interface nao mostrava
+    nenhum deles: sem tamanho e hash na tela, o usuario nao tem como conferir o
+    SHA256SUMS.txt antes de decidir se baixa.
+    """
+
+    def disp(self, **campos):
+        base = dict(
+            versao="1.7.5",
+            mandatory=False,
+            url="https://github.com/x/GasparSetup-1.7.5.exe",
+            sha256="1" * 64,
+            tamanho=32710477,
+            notas="Gaspar 1.7.5\n\n- A\n- B\n- C\n\nConfira o download com o SHA256SUMS.txt.",
+            notes_url="https://gaspar.caracore.com.br/",
+            publicado_em="2026-12-29T20:47:07Z",
+        )
+        base.update(campos)
+        return updates.Disponivel(**base)
+
+    def test_bytes_exatos_vem_antes_do_arredondado(self):
+        self.assertEqual(updates.formatar_pacote(32710477), "32.710.477 B (31,2 MB)")
+
+    def test_um_mebibyte_exato_fica_10(self):
+        self.assertEqual(updates.formatar_pacote(1048576), "1.048.576 B (1,0 MB)")
+
+    def test_tamanho_nao_informado_nao_inventa_mb(self):
+        self.assertEqual(updates.formatar_pacote(0), "tamanho nao informado pelo canal")
+        self.assertEqual(updates.formatar_pacote(-5), "tamanho nao informado pelo canal")
+
+    def test_resumo_traz_tamanho_hash_e_novidades(self):
+        texto = updates.resumo_pacote(self.disp())
+        self.assertIn("32.710.477 B", texto)
+        self.assertIn("SHA-256: " + "1" * 64, texto)
+        self.assertIn("Novidades: A; B (+1 na pagina)", texto)
+
+    def test_hash_fora_do_padrao_diz_que_o_canal_nao_informou(self):
+        texto = updates.resumo_pacote(self.disp(sha256="abc123"))
+        self.assertIn("SHA-256: nao informado pelo canal", texto)
+        self.assertNotIn("abc123", texto)
+
+    def test_titulo_do_release_nao_aparece_como_novidade(self):
+        texto = updates.resumo_notas("Gaspar 1.7.5\n\nCorrecao do overlay.")
+        self.assertEqual(texto, "Correcao do overlay.")
+
+    def test_nota_longa_e_cortada_com_reticencias(self):
+        texto = updates.resumo_notas("- " + "x" * 200)
+        self.assertTrue(texto.endswith("..."), texto)
+        self.assertLessEqual(len(texto), 120)
+
+    def test_canal_sem_notas_nao_fabrica_linha(self):
+        self.assertEqual(updates.resumo_notas(""), "")
+        self.assertNotIn("Novidades:", updates.resumo_pacote(self.disp(notas="")))
+
+    def test_a_porta_manual_e_a_origem_da_reserva(self):
+        # Pino do valor literal: a pagina do aviso e onde os pacotes e o
+        # SHA256SUMS.txt ficam publicados, mesma origem do manifesto de reserva.
+        self.assertEqual(updates.PAGINA_DOWNLOAD, "https://gaspar.caracore.com.br/")
+        self.assertEqual(
+            updates.PAGINA_DOWNLOAD, updates.CANAL_RESERVA.rsplit("/", 1)[0] + "/"
+        )
+        self.assertEqual(self.disp().notes_url, updates.PAGINA_DOWNLOAD)
 
 
 class _ServidorArquivo:
@@ -504,6 +570,7 @@ class AppFalso:
     def __init__(self):
         self.logs = []
         self.avisos = []
+        self.canais = []
 
     def ui(self, funcao, *args):
         funcao(*args)
@@ -513,6 +580,12 @@ class AppFalso:
 
     def mostrar_atualizacao(self, info):
         self.avisos.append(info)
+
+    def mostrar_canal_indisponivel(self, motivo):
+        self.canais.append(motivo)
+
+    def fechar_aviso_de_canal(self):
+        self.canais.append("respondeu")
 
 
 class VigiaTest(unittest.TestCase):
@@ -553,6 +626,33 @@ class VigiaTest(unittest.TestCase):
         self.assertIn(
             "Canal de atualizacao: de volta ao endereco principal.", app.logs
         )
+
+    def test_canal_sem_resposta_entrega_o_motivo_para_a_tela(self):
+        app = AppFalso()
+        privada, publica = chave_teste()
+        vigia = self._vigia(app, publica)
+
+        def mudo(url, timeout=updates.TIMEOUT):
+            raise updates.FalhaAtualizacao("canal inacessivel (URLError)")
+
+        motivo = (
+            "canal e reserva falharam (canal inacessivel (URLError); "
+            "canal inacessivel (URLError))"
+        )
+        self._rodar(vigia, mudo)
+        self.assertEqual([motivo], app.canais)
+        self.assertEqual([], app.avisos)
+
+        # Ressalva V-1: a segunda consulta muda entrega o fallback de novo. O log
+        # continua uma linha so; a tela nao se deduplica.
+        self._rodar(vigia, mudo)
+        self.assertEqual([motivo, motivo], app.canais)
+        self.assertEqual(1, sum("Canal de atualizacao:" in l for l in app.logs), app.logs)
+
+        corpo = json.dumps(envelope(payload_teste("1.8.0"), privada)).encode("utf-8")
+        self._rodar(vigia, lambda url, timeout=updates.TIMEOUT: corpo)
+        self.assertEqual("respondeu", app.canais[-1])
+        self.assertEqual(1, len(app.avisos))
 
 
 def _capturar(funcao, *args) -> str:

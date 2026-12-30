@@ -319,6 +319,12 @@ class AppFalso:
     def mostrar_atualizacao(self, _info):
         pass
 
+    def mostrar_canal_indisponivel(self, _motivo):
+        pass
+
+    def fechar_aviso_de_canal(self):
+        pass
+
 
 def disponivel(versao="1.8.0", mandatory=False) -> updates.Disponivel:
     return updates.Disponivel(versao, mandatory, "https://x/pkg.exe", "a" * 64, 1, "", "", "")
@@ -333,15 +339,22 @@ class VigiaTests(unittest.TestCase):
         ):
             self.assertIsNotNone(vigia.verificar_agora())
             vigia.verificar_agora()
-        self.assertEqual(len(app.logs), 1)
-        self.assertIn("endereco de reserva", app.logs[0])
+        self.assertEqual(
+            app.logs, ["Canal de atualizacao: respondendo pelo endereco de reserva."]
+        )
         with mock.patch.object(
             updates, "consultar_com_origem", return_value=(disponivel(), "https://principal")
         ):
             vigia.verificar_agora()
-        self.assertIn("de volta ao endereco principal", app.logs[-1])
+        self.assertEqual(
+            app.logs,
+            [
+                "Canal de atualizacao: respondendo pelo endereco de reserva.",
+                "Canal de atualizacao: de volta ao endereco principal.",
+            ],
+        )
 
-    def test_errors_are_deduplicated(self):
+    def test_errors_are_deduplicated_in_the_log(self):
         app = AppFalso()
         vigia = updates.Vigia(app, mock.Mock())
         with mock.patch.object(
@@ -349,21 +362,101 @@ class VigiaTests(unittest.TestCase):
         ):
             vigia._consultar()
             vigia._consultar()
-        self.assertEqual(len(app.logs), 1)
+        self.assertEqual(app.logs, ["Canal de atualizacao: fora do ar."])
         with mock.patch.object(
             updates, "consultar_com_origem", side_effect=updates.FalhaAtualizacao("outro erro")
         ):
             vigia._consultar()
-        self.assertEqual(len(app.logs), 2)
+        self.assertEqual(
+            app.logs, ["Canal de atualizacao: fora do ar.", "Canal de atualizacao: outro erro."]
+        )
 
-    def test_unexpected_error_is_not_repeated(self):
+    def test_unexpected_error_is_not_repeated_in_the_log(self):
         app = AppFalso()
         vigia = updates.Vigia(app, mock.Mock())
         with mock.patch.object(updates, "consultar_com_origem", side_effect=ValueError("x")):
             vigia._consultar()
             vigia._consultar()
-        self.assertEqual(len(app.logs), 1)
-        self.assertIn("ValueError", app.logs[0])
+        self.assertEqual(app.logs, ["Canal de atualizacao indisponivel (ValueError)."])
+
+    def callbacks(self, app):
+        return [callback for callback, _ in app.chamadas]
+
+    def test_channel_failure_offers_the_manual_page(self):
+        app = AppFalso()
+        vigia = updates.Vigia(app, mock.Mock())
+        with mock.patch.object(
+            updates, "consultar_com_origem", side_effect=updates.FalhaAtualizacao("tempo esgotado")
+        ):
+            vigia._consultar()
+        self.assertEqual(self.callbacks(app), [app.mostrar_canal_indisponivel])
+        self.assertEqual(app.chamadas[0][1], ("tempo esgotado",))
+
+    def test_the_same_failure_keeps_offering_the_manual_page(self):
+        # Ressalva V-1: o log se deduplica para nao gritar a cada seis horas, a tela
+        # nao -- quem abre o painel depois de uma noite muda precisa achar a porta.
+        app = AppFalso()
+        vigia = updates.Vigia(app, mock.Mock())
+        with mock.patch.object(
+            updates, "consultar_com_origem", side_effect=updates.FalhaAtualizacao("fora do ar")
+        ):
+            vigia._consultar()
+            vigia._consultar()
+            vigia._consultar()
+        self.assertEqual(app.logs, ["Canal de atualizacao: fora do ar."])
+        self.assertEqual(self.callbacks(app), [app.mostrar_canal_indisponivel] * 3)
+        self.assertEqual([args for _, args in app.chamadas], [("fora do ar",)] * 3)
+
+    def test_the_unexpected_failure_keeps_offering_the_manual_page(self):
+        app = AppFalso()
+        vigia = updates.Vigia(app, mock.Mock())
+        with mock.patch.object(
+            updates, "consultar_com_origem", side_effect=TimeoutError("lento")
+        ):
+            vigia._consultar()
+            vigia._consultar()
+        self.assertEqual(app.logs, ["Canal de atualizacao indisponivel (TimeoutError)."])
+        self.assertEqual(
+            [(cb, args) for cb, args in app.chamadas],
+            [(app.mostrar_canal_indisponivel, ("TimeoutError",))] * 2,
+        )
+
+    def test_a_new_reason_reaches_the_screen_and_the_log(self):
+        app = AppFalso()
+        vigia = updates.Vigia(app, mock.Mock())
+        with mock.patch.object(
+            updates, "consultar_com_origem", side_effect=updates.FalhaAtualizacao("fora do ar")
+        ):
+            vigia._consultar()
+        with mock.patch.object(
+            updates, "consultar_com_origem", side_effect=updates.FalhaAtualizacao("404")
+        ):
+            vigia._consultar()
+        self.assertEqual(
+            app.logs, ["Canal de atualizacao: fora do ar.", "Canal de atualizacao: 404."]
+        )
+        self.assertEqual([args for _, args in app.chamadas], [("fora do ar",), ("404",)])
+
+    def test_unexpected_failure_names_the_exception_in_the_fallback(self):
+        app = AppFalso()
+        vigia = updates.Vigia(app, mock.Mock())
+        with mock.patch.object(updates, "consultar_com_origem", side_effect=TimeoutError("lento")):
+            vigia._consultar()
+        self.assertIn(app.mostrar_canal_indisponivel, self.callbacks(app))
+        self.assertEqual(app.chamadas[-1][1], ("TimeoutError",))
+
+    def test_channel_recovery_closes_the_manual_notice(self):
+        app = AppFalso()
+        vigia = updates.Vigia(app, mock.Mock())
+        with mock.patch.object(
+            updates, "consultar_com_origem", side_effect=updates.FalhaAtualizacao("fora do ar")
+        ):
+            vigia._consultar()
+        app.chamadas.clear()
+        with mock.patch.object(updates, "consultar_com_origem", return_value=(None, updates.CANAL_URLS[0])):
+            vigia._consultar()
+        self.assertIn(app.fechar_aviso_de_canal, self.callbacks(app))
+        self.assertNotIn(app.mostrar_atualizacao, self.callbacks(app))
 
     def test_success_saves_last_check_and_respects_skip(self):
         app = AppFalso()
@@ -374,7 +467,11 @@ class VigiaTests(unittest.TestCase):
             ):
                 vigia._consultar()
             self.assertGreater(updates.carregar_estado()["last_check"], 0)
-            self.assertTrue(app.chamadas)
+            # Contrato da consulta boa sem pulo: fecha o aviso do canal e mostra a versao.
+            self.assertEqual(
+                self.callbacks(app), [app.fechar_aviso_de_canal, app.mostrar_atualizacao]
+            )
+            self.assertEqual(app.chamadas[-1][1][0].versao, "1.8.0")
 
             app.chamadas.clear()
             updates.salvar_estado(skipped_version="1.8.0")
@@ -382,15 +479,20 @@ class VigiaTests(unittest.TestCase):
                 updates, "consultar_com_origem", return_value=(disponivel(), updates.CANAL_URLS[0])
             ):
                 vigia._consultar()
-            self.assertEqual(app.chamadas, [])
+            # Contrato do pulo: so fecha o aviso do canal -- nenhuma tentativa de reabrir a versao.
+            self.assertEqual(self.callbacks(app), [app.fechar_aviso_de_canal])
 
+            app.chamadas.clear()
             with mock.patch.object(
                 updates,
                 "consultar_com_origem",
                 return_value=(disponivel(mandatory=True), updates.CANAL_URLS[0]),
             ):
                 vigia._consultar()
-            self.assertTrue(app.chamadas)
+            # Obrigatoria vence o pulo: a versao volta a ser oferecida.
+            self.assertEqual(
+                self.callbacks(app), [app.fechar_aviso_de_canal, app.mostrar_atualizacao]
+            )
 
     def test_loop_checks_the_channel(self):
         app = AppFalso()

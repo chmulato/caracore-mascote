@@ -79,6 +79,10 @@ class GasparApp:
         self.update_info = None
         self._update_vigia = None
         self._update_worker = None
+        # Quem ocupa a unica linha de aviso: "versao", "canal" ou vazio. Existir uma
+        # versao nao e a mesma coisa que o banner estar mostrando essa versao -- uma
+        # adiada mora so na bandeja e deixa a porta manual do canal no lugar.
+        self._banner_de = ""
 
         self.engine = PresenceEngine(
             settings_provider=lambda: self.settings,
@@ -288,6 +292,15 @@ class GasparApp:
             wraplength=470,
             justify=tk.LEFT,
         ).pack(anchor=tk.W)
+        self.update_detail_var = tk.StringVar()
+        self.update_detail_label = ttk.Label(
+            self.update_frame,
+            textvariable=self.update_detail_var,
+            style="Hint.TLabel",
+            wraplength=470,
+            justify=tk.LEFT,
+        )
+        self.update_detail_label.pack(anchor=tk.W)
         self.update_status_var = tk.StringVar()
         ttk.Label(
             self.update_frame,
@@ -1071,12 +1084,22 @@ class GasparApp:
         self.update_info = info
         adiada = str(updates.carregar_estado().get("deferred_version") or "")
         if adiada == info.versao and not info.mandatory:
+            # A versao volta a morar na bandeja; a linha fica com quem estava nela.
             if self.tray_icon is not None:
                 try:
                     self.tray_icon.update_menu()
                 except Exception:
                     pass
             return
+        self._render_aviso_de_versao(info)
+        self.log_event(
+            f"Atualizacao {info.versao} disponivel "
+            f"({'obrigatoria' if info.mandatory else 'opcional'})."
+        )
+        self._notificar_atualizacao(info)
+
+    def _render_aviso_de_versao(self, info: updates.Disponivel) -> None:
+        """Escreve o aviso de versao no banner e toma o unico slot do fallback."""
         if info.mandatory:
             self.update_text_var.set(
                 f"Versao {info.versao} necessaria para continuar recebendo correcoes. "
@@ -1088,21 +1111,55 @@ class GasparApp:
                 "a simulacao segue funcionando."
             )
         self.update_status_var.set("")
-        if sys.platform != "win32":
-            self.update_now_button.configure(text="Abrir download")
+        self.update_detail_var.set(updates.resumo_pacote(info))
+        self._banner_de = "versao"
+        self.update_now_button.configure(
+            text="Abrir download" if sys.platform != "win32" else "Atualizar agora"
+        )
         self.update_skip_button.configure(state=tk.DISABLED if info.mandatory else tk.NORMAL)
         self.update_notes_button.configure(state=tk.NORMAL if info.notes_url else tk.DISABLED)
         self._pack_update_banner()
-        self.log_event(
-            f"Atualizacao {info.versao} disponivel "
-            f"({'obrigatoria' if info.mandatory else 'opcional'})."
-        )
-        self._notificar_atualizacao(info)
 
     def _pack_update_banner(self) -> None:
         try:
             if self.update_frame.winfo_manager() != "pack":
                 self.update_frame.pack(fill=tk.X, pady=(0, 8), before=self.update_anchor)
+        except tk.TclError:
+            pass
+
+    def mostrar_canal_indisponivel(self, motivo: str) -> None:
+        """Fallback manual visivel quando o canal demora ou responde erro.
+
+        Sem manifesto nao existe versao, pacote nem hash a oferecer -- entao o
+        aviso nao finge um upgrade: ele aponta a pagina onde os pacotes e o
+        SHA256SUMS.txt ficam publicados. Cede a linha apenas a um aviso de versao
+        que esteja de fato na tela; uma versao adiada, que mora so na bandeja, nao
+        apaga a porta de saida.
+        """
+        if self.closing or self._banner_de == "versao":
+            return
+        self._banner_de = "canal"
+        self.update_text_var.set("Nao consegui falar com o servidor de atualizacoes.")
+        self.update_detail_var.set(
+            f"Motivo: {motivo}.\n"
+            f"Para instalar por conta propria, a pagina de download e: {updates.PAGINA_DOWNLOAD}"
+        )
+        self.update_status_var.set("")
+        self.update_now_button.configure(text="Abrir pagina de download")
+        self.update_skip_button.configure(state=tk.DISABLED)
+        self.update_notes_button.configure(state=tk.DISABLED)
+        self._pack_update_banner()
+
+    def fechar_aviso_de_canal(self) -> None:
+        if self._banner_de != "canal":
+            return
+        self._esconder_banner()
+
+    def _esconder_banner(self) -> None:
+        """Tira a linha de quem quer que a ocupasse, liberando a porta manual seguinte."""
+        self._banner_de = ""
+        try:
+            self.update_frame.pack_forget()
         except tk.TclError:
             pass
 
@@ -1124,7 +1181,9 @@ class GasparApp:
         if self.update_info is None:
             return
         self.show_panel()
-        self._pack_update_banner()
+        # Clique do usuario na bandeja: a versao adiada assume a linha, senao o painel
+        # abriria mostrando o aviso antigo enquanto o menu oferece a nova.
+        self._render_aviso_de_versao(self.update_info)
 
     def _on_update_notes(self) -> None:
         info = self.update_info
@@ -1137,10 +1196,11 @@ class GasparApp:
         info = self.update_info
         if info is not None:
             updates.salvar_estado(deferred_version=info.versao)
-        try:
-            self.update_frame.pack_forget()
-        except tk.TclError:
-            pass
+        if self._banner_de != "versao":
+            # "Depois" continua clicivel com o aviso do canal na tela. Esconder a
+            # linha ali deixaria o usuario sem porta nenhuma enquanto o canal nao responde.
+            return
+        self._esconder_banner()
 
     def _on_update_skip(self) -> None:
         info = self.update_info
@@ -1148,10 +1208,7 @@ class GasparApp:
             return
         updates.salvar_estado(skipped_version=info.versao, deferred_version="")
         self.update_info = None
-        try:
-            self.update_frame.pack_forget()
-        except tk.TclError:
-            pass
+        self._esconder_banner()
         if self.tray_icon is not None:
             try:
                 self.tray_icon.update_menu()
@@ -1160,6 +1217,14 @@ class GasparApp:
         self.log_event(f"Atualizacao {info.versao} pulada.")
 
     def _on_update_now(self) -> None:
+        if self._banner_de == "canal":
+            # O botao esta rotulado "Abrir pagina de download" e faz exatamente isso,
+            # mesmo com uma versao adiada morando so na bandeja.
+            if updates.abrir_pagina(updates.PAGINA_DOWNLOAD):
+                self.log_event("Pagina de download aberta porque o canal nao respondeu.")
+            else:
+                self.update_status_var.set(f"Abra manualmente em: {updates.PAGINA_DOWNLOAD}")
+            return
         info = self.update_info
         if info is None:
             return
@@ -1214,7 +1279,12 @@ class GasparApp:
             return
         self._update_busy(False)
         updates.salvar_estado(deferred_version="")
-        self.update_status_var.set(f"Nao foi possivel atualizar agora: {motivo}. Tente novamente.")
+        manual = self.update_info.url if self.update_info is not None else ""
+        alternativa = manual or f"a pagina de download ({updates.PAGINA_DOWNLOAD})"
+        self.update_status_var.set(
+            f"Nao foi possivel atualizar agora: {motivo}. "
+            f"Enquanto isso, voce pode baixar manualmente em: {alternativa}"
+        )
         self.log_system(f"Atualizacao {versao}: {motivo}.")
 
     def _update_busy(self, ocupado: bool) -> None:

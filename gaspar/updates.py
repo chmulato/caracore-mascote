@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -39,6 +40,10 @@ CANAL_URLS = (CANAL_URL, CANAL_RESERVA)
 APP_ID = "gaspar"
 CANAL = "stable"
 CHAVE_PUBLICA_ASSET = "gaspar-update-public.pem"
+# Ultima porta quando o proprio canal nao responde: a pagina onde os pacotes e o
+# SHA256SUMS.txt ficam publicados. Nao vem do manifesto -- quando o manifesto falha
+# nao de onde ler -- entao mora aqui.
+PAGINA_DOWNLOAD = "https://gaspar.caracore.com.br/"
 
 LIMITE_MANIFESTO = 64 * 1024
 LIMITE_INSTALADOR = 256 * 1024 * 1024
@@ -261,6 +266,55 @@ def avaliar(manifesto: Manifesto, local: str = __version__) -> Disponivel | None
         notes_url=manifesto.notes_url,
         publicado_em=manifesto.publicado_em,
     )
+
+
+def _milhares_pt(valor: int) -> str:
+    return f"{valor:,}".replace(",", ".")
+
+
+def formatar_pacote(tamanho: int) -> str:
+    """Bytes exatos primeiro, MB depois.
+
+    O exato e o que se compara com o SHA256SUMS.txt publicado; o arredondado e o
+    que serve para decidir se baixa agora ou depois de pagar a conta de dados.
+    """
+    if tamanho <= 0:
+        return "tamanho nao informado pelo canal"
+    tentos = int(round(tamanho * 10 / (1024 * 1024)))
+    return f"{_milhares_pt(tamanho)} B ({tentos // 10},{tentos % 10} MB)"
+
+
+def resumo_notas(notas: str, itens: int = 2, largura: int = 120) -> str:
+    """As primeiras novidades em uma linha, e a conta do que ficou de fora.
+
+    pega os itens de lista ("- ...") porque o corpo do releaseNotes sao bullets;
+    sem bullet, usa a primeira linha que nao seja o titulo "Gaspar x.y.z".
+    """
+    limpos = [l.strip() for l in (notas or "").splitlines() if l.strip()]
+    achados = [l[1:].strip() for l in limpos if l.startswith("-")]
+    if not achados:
+        achados = [l for l in limpos if not re.match(r"^(gaspar|versao)\b", l, re.IGNORECASE)]
+    if not achados:
+        return ""
+    cortados = []
+    for item in achados[:itens]:
+        cortados.append(item if len(item) <= largura else item[: largura - 3].rstrip() + "...")
+    falta = len(achados) - itens
+    linha = "; ".join(cortados)
+    if falta > 0:
+        linha += f" (+{falta} na pagina)"
+    return linha
+
+
+def resumo_pacote(info: "Disponivel") -> str:
+    """O bloco de detalhes do aviso: tamanho, SHA-256 e novidades do pacote."""
+    linhas = [f"Pacote: {formatar_pacote(info.tamanho)}"]
+    sha = (info.sha256 or "").lower()
+    linhas.append(f"SHA-256: {sha}" if len(sha) == 64 else "SHA-256: nao informado pelo canal")
+    notas = resumo_notas(info.notas)
+    if notas:
+        linhas.append(f"Novidades: {notas}")
+    return "\n".join(linhas)
 
 
 def _origens(url) -> tuple[str, ...]:
@@ -502,20 +556,26 @@ class Vigia:
         try:
             disponivel, origem = consultar_com_origem(self.url, self.chave, self.local)
         except FalhaAtualizacao as exc:
-            if str(exc) != self.ultimo_erro:
-                self.ultimo_erro = str(exc)
-                self.app.log_system(f"Canal de atualizacao: {exc}.")
+            # O log se deduplica para nao gritar a cada seis horas; a tela nao:
+            # quem abre o painel depois de uma noite com o canal mudo precisa
+            # encontrar a porta manual la, nao apenas quem viu a primeira falha.
+            motivo = str(exc)
+            if motivo != self.ultimo_erro:
+                self.ultimo_erro = motivo
+                self.app.log_system(f"Canal de atualizacao: {motivo}.")
+            self.app.ui(self.app.mostrar_canal_indisponivel, motivo)
             return
         except Exception as exc:  # nunca derruba o aplicativo por causa do canal
-            if not self.ultimo_erro:
-                self.ultimo_erro = exc.__class__.__name__
-                self.app.log_system(
-                    f"Canal de atualizacao indisponivel ({exc.__class__.__name__})."
-                )
+            motivo = exc.__class__.__name__
+            if motivo != self.ultimo_erro:
+                self.ultimo_erro = motivo
+                self.app.log_system(f"Canal de atualizacao indisponivel ({motivo}).")
+            self.app.ui(self.app.mostrar_canal_indisponivel, motivo)
             return
         self.ultimo_erro = ""
         self._anotar_origem(origem)
         salvar_estado(last_check=int(time.time()))
+        self.app.ui(self.app.fechar_aviso_de_canal)
         if disponivel is None:
             return
         pulada = str(carregar_estado().get("skipped_version") or "")

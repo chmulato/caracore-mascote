@@ -109,7 +109,7 @@ class CicloDeAtualizacaoE2E(unittest.TestCase):
             "version": "1.8.0",
             "mandatory": False,
             "min_supported": "1.7.0",
-            "notes_url": f"{base}/notas",
+            "notes_url": updates.PAGINA_DOWNLOAD,
             "releaseNotes": "Correcoes da versao nova.",
             "published_at": "2026-11-12T10:00:00Z",
             "assets": {
@@ -132,7 +132,7 @@ class CicloDeAtualizacaoE2E(unittest.TestCase):
         return payload
 
     def test_manifesto_assinado_leva_ao_pacote_conferido(self):
-        self.publicar()
+        payload = self.publicar()
         with mock.patch.object(updates, "sys", types.SimpleNamespace(platform="win32")):
             disponivel, origem = updates.consultar_com_origem(
                 self.servidor.base + "/latest.json", self.chave, local="1.7.3"
@@ -144,6 +144,11 @@ class CicloDeAtualizacaoE2E(unittest.TestCase):
         self.assertFalse(disponivel.mandatory)
         self.assertEqual(disponivel.sha256, self.sha)
         self.assertEqual(disponivel.notas, "Correcoes da versao nova.")
+        # A URL das novidades atravessa envelope -> manifesto -> disponivel sem
+        # reescrita: e a pagina da reserva, o mesmo endereco que o aviso mostra
+        # quando o canal falha e nao ha pacote a oferecer.
+        self.assertEqual(disponivel.notes_url, payload["notes_url"])
+        self.assertEqual(disponivel.notes_url, updates.PAGINA_DOWNLOAD)
 
         self.assertEqual(arquivo, destino / "Gaspar-1.8.0.exe")
         self.assertEqual(arquivo.read_bytes(), self.pacote)
