@@ -1,0 +1,10 @@
+06c995091cd4ca3b3c81a3803de4a6a9ad0f46c84534d3f5b28e85a44ceb8a67 *android/src/main/java/br/com/caracore/pdv/sms/CarimboDeFormato.java
+cce30352b2c92c204c9f3041db02894735160b4c26524a7b1421fc77d82ac915 *android/src/main/java/br/com/caracore/pdv/sms/ConfigActivity.java
+cdc22b1e96ae5e78587d44eb2da99274ef14319081df8c6cdab01717685f0654 *android/src/main/java/br/com/caracore/pdv/sms/E2ECrypto.java
+a368628dd9c818ecf2272664f81e0fcfb55687177919aacf093c619316efb1bd *android/src/main/java/br/com/caracore/pdv/sms/EmailKeystore.java
+40139eec5015426185c1fe891da86455416af5a04d33dde435ecee7bfbb775ba *android/src/main/java/br/com/caracore/pdv/sms/GatewayListenerService.java
+acaffc8b53eef9d4ee1d4c9a383c45a736c81bfadd4ad6467bd267bb12ae6eb7 *android/src/main/java/br/com/caracore/pdv/sms/SmsPreferences.java
+cc67c5e0e37515349022251df1489548075828eb50e397e5ef143ac865bf57be *android/src/main/java/br/com/caracore/pdv/sms/WifiCredentialStore.java
+a34e5c84853944e2dd03ba4e26f8c43e80da1b1ceb0a1eefdd5a0ba296b8ed9d *android/src/main/res/layout/activity_config.xml
+7f2a03e857e7d237105e9b4985018bb1a16252ed53c5a9adc93b97fa7b597684 *android/src/main/res/values/strings.xml
+c967e28d364a34087f6ea3016826c934d5d44e5a8f511504437242a8952545b1 *android/src/test/java/br/com/caracore/pdv/sms/CarimboDeFormatoTest.java

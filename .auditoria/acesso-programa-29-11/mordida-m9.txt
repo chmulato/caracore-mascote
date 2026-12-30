@@ -1,0 +1,1 @@
+M9 remontar a janela esconde a chave ja criada: VERMELHO (21 testes) vermelhos: test_o_programa_nao_repete_e_a_chave_ja_criada_continua_na_tela | arquivo restaurado: SIM

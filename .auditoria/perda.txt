@@ -1,0 +1,124 @@
+secoes do original que eram de leitura e nao viraram BUILD: 123 linhas sem equivalente
+   3 (secao    0) Aplicativo Android que serve de **celular de envio** para o PDV, por meio da
+   4 (secao    0) ponte local do Gaspar. O app não aceita acionamento por outros aplicativos: ele
+   5 (secao    0) fica ouvindo o Gaspar na rede Wi-Fi (`GatewayListenerService`), recebe o pedido
+   6 (secao    0) **cifrado de ponta a ponta**, abre com a chave que só ele tem, dispara o SMS pelo
+   7 (secao    0) chip e devolve o comprovante. A licença Premium é digitada na tela de
+   8 (secao    0) configuração ou aplicada pelo QR de pareamento — o app **não lê SMS** desde a
+   9 (secao    0) 1.7. Ele expõe ao PDV, via ContentProvider, o HardwareID e o estado da licença.
+  11 (secao    0) > **Publicado hoje:** o **1.7 (código 8)**, de 15/11/2026, na
+  13 (secao    0) > Ele retira a leitura de SMS (licença digitada ou pelo QR), retira o pedido de
+  14 (secao    0) > isenção da economia de bateria, exige token do PDV no aviso de backup, mostra
+  15 (secao    0) > a confirmação só depois do toque na notificação e compila para o Android 15
+  16 (secao    0) > (targetSdk/compileSdk 35, AGP 8.7.3, Gradle 8.9, JDK 17). Gate local verde:
+  17 (secao    0) > build, 27 testes unitários (10 de confirmação, 3 de QR de Wi‑Fi, 8 da licença
+  18 (secao    0) > e 6 do token de backup) e lint sem erros; APK assinado e AAB publicados e
+  19 (secao    0) > instalados por cima do 1.6 no emulador. A prova em emulador está registrada em
+  20 (secao    0) > [STATUS_ATUAL.md](STATUS_ATUAL.md); falta o teste em celular físico.
+  22 (secao    0) > O **1.6** e o **1.5** continuam disponíveis nas respectivas releases.
+  24 (secao    0) O envio por ADB (`am start -e number -e body`) foi **encerrado**: a activity de
+  25 (secao    0) envio não é mais exportada e exige permissão interna de assinatura. O teste
+  26 (secao    0) manual agora é feito pela janela **Celular / SMS** do Gaspar.
+ 152 (secao    0) Se a instalação falhar com INSTALL_FAILED_VERIFICATION_FAILURE: desative temporariamente o Play Protect (Googl
+ 156 (secao    0) ## Verificar se o app está funcionando
+ 158 (secao    0) Com o celular conectado por USB e o app instalado:
+ 166 (secao    0) O envio de teste **não** é mais feito por ADB. Abra o Gaspar, entre em
+ 178 (secao    0) ## Enviar SMS pelo PC
+ 180 (secao    0) O acionamento externo por ADB foi desativado de propósito, para que o celular
+ 181 (secao    0) não vire máquina de SMS. O caminho normal é:
+ 184 (secao    0) 2. O celular está na mesma Wi-Fi e pareado (chave pública registrada).
+ 186 (secao    0) 4. O Gaspar cifra com a chave do celular e envia pela porta 49998.
+ 188 (secao    0) Não existe mais um comando para disparar SMS direto pelo PC: quem precisa testar
+ 189 (secao    0) o aparelho usa a janela **Celular / SMS** do Gaspar.
+ 193 (secao  193) ## Wi‑Fi da loja (1.6)
+ 195 (secao  193) No painel, o cartão **Wi‑Fi da loja** guarda o nome e a senha da rede da loja no
+ 196 (secao  193) próprio celular, cifrados com uma chave do Android Keystore
+ 197 (secao  193) (`WifiCredentialStore`). O painel **Abrir painel do Wi‑Fi** permite:
+ 199 (secao  193) 1. **Guardar** o nome (SSID) e a senha do roteador (8 a 63 caracteres). O app
+ 201 (secao  193) 2. **Mostrar** ou **copiar** a senha somente depois da confirmação do dono
+ 202 (secao  193) (digital, rosto ou PIN/senha do celular). A senha na tela some em 30 segundos
+ 203 (secao  193) e a cópia em 60 segundos. Em celular sem trava, o app recusa revelar.
+ 204 (secao  193) 3. **Gerar QR** no formato `WIFI:` para outro aparelho entrar na rede; o QR some
+ 205 (secao  193) em 60 segundos.
+ 206 (secao  193) 4. **Testar ligação** com o computador do PDV (conexão TCP ao host/porta do
+ 207 (secao  193) pareamento), mostrando o tempo de resposta ou a orientação quando não há
+ 208 (secao  193) resposta.
+ 210 (secao  193) O recurso depende de o celular ter trava (PIN, senha ou biometria). A senha não
+ 211 (secao  193) sai do aparelho: não há envio para servidor nenhum.
+ 215 (secao  215) ## Confirmação de operações no celular (1.6)
+ 217 (secao  215) Com o switch **Receber pedidos de confirmação** ligado, o computador pode pedir
+ 218 (secao  215) ao celular a aprovação de **desconto**, **cancelamento** ou **sangria**. O
+ 219 (secao  215) pedido chega pela porta 49998, já cifrado pelo segredo do pareamento, no comando:
+ 230 (secao  215) - Aceito o pedido, o celular mostra uma **notificação**; a tela de confirmação
+ 231 (secao  215) abre quando o dono toca na notificação. Desde a 1.7 não há mais tela cheia
+ 232 (secao  215) sobre a tela de bloqueio nem a permissão `USE_FULL_SCREEN_INTENT`.
+ 233 (secao  215) - **Aprovar** exige digital, rosto ou PIN/senha do celular. **Negar** pede uma
+ 234 (secao  215) confirmação simples. O prazo aparece em contagem regressiva; vencido, o pedido
+ 235 (secao  215) é registrado como expirado.
+ 236 (secao  215) - A decisão fica no histórico do aparelho (**Ver histórico**) e é devolvida
+ 238 (secao  215) Se o computador estiver desligado, a decisão fica guardada e é reenviada
+ 239 (secao  215) quando ele voltar a responder.
+ 240 (secao  215) - **Pedido de teste** cria um pedido local (marcado como teste) para exercitar a
+ 241 (secao  215) tela sem o computador; nada é enviado.
+ 243 (secao  215) O lado do computador — enviar o pedido e receber a decisão — faz parte da
+ 244 (secao  215) próxima etapa do Gaspar/PDV e ainda não está implementado. O histórico do
+ 245 (secao  215) celular guarda as últimas 100 decisões.
+ 249 (secao  249) ## Aviso de backup do PDV (1.7)
+ 251 (secao  249) O PDV avisa o celular quando o backup termina, por um broadcast do Android
+ 252 (secao  249) (`br.com.caracore.pdv.sms.BACKUP_UPDATE`). Desde a 1.7 esse broadcast é
+ 253 (secao  249) **protegido por token**: sem o token, o aviso é recusado.
+ 255 (secao  249) 1. Abra o painel do app. O cartão **Backup do banco de dados** mostra o token do
+ 256 (secao  249) aparelho (32 caracteres hexadecimais, criado na primeira abertura) e o botão
+ 258 (secao  249) 2. O PDV precisa endereçar o broadcast ao app (**`-p`**) e incluir o token no
+ 259 (secao  249) extra `token`, junto com `timestamp` e `status`:
+ 271 (secao  249) O app compara o token recebido com o guardado usando comparação de tempo
+ 272 (secao  249) constante. Token ausente ou errado gera a linha "Aviso de backup recusado:
+ 273 (secao  249) token ausente ou invalido." no log e nada é gravado; token certo grava a data,
+ 274 (secao  249) a hora e o status do último backup como antes.
+ 276 (secao  249) **Compatibilidade:** o PDV que ainda não envia o token continua funcionando com
+ 277 (secao  249) o app **1.6 publicado**; com a **1.7**, o aviso de backup desse PDV será
+ 278 (secao  249) recusado até o PDV ser atualizado para mandar `-p br.com.caracore.pdv.sms` e
+ 279 (secao  249) `--es token`. O código do PDV (projeto separado) fica em
+ 286 (secao  249) Licença Premium sem SMS (a partir da 1.7): o app **não lê SMS**. A chave
+ 287 (secao  249) (`CC-AAAAmm-{hex8}`) é aplicada de duas formas:
+ 294 (secao  249) 2. **Pelo QR de configuração**: o QR gerado pelo Gaspar pode trazer a chave, que
+ 295 (secao  249) é aplicada junto com IP, porta e segredo.
+ 298 (secao  249) futuro. O status aparece em vermelho ("Licença Gratuita / Inativa") ou em verde
+ 299 (secao  249) ("Licença Premium Ativa") no painel. O botão "Verificar Conexão USB" consulta
+ 302 (secao  249) O app deixou de ter o campo "Número que envia a licença" e o receptor de SMS;
+ 303 (secao  249) quem atualiza do 1.6 para a 1.7 precisa digitar a chave uma vez (a chave que já
+ 304 (secao  249) estava salva continua valendo).
+ 312 (secao  312) ## Permissão de SMS
+ 314 (secao  312) Na primeira abertura o app solicita **SEND_SMS** e, no Android 13 ou superior,
+ 315 (secao  312) **POST_NOTIFICATIONS**. Desde a 1.7 ele **não pede RECEIVE_SMS nem READ_SMS**:
+ 316 (secao  312) não recebe nem consulta mensagens — a licença é digitada ou vem pelo QR. Toque
+ 319 (secao  312) O envio normal vem do Gaspar pela rede Wi-Fi, não de outro aplicativo. Não é
+ 320 (secao  312) preciso liberar nada além dessas permissões. A isenção da economia de bateria
+ 321 (secao  312) **não é mais solicitada**: se quiser, o dono ajusta o app para "Sem restrições"
+ 322 (secao  312) nas configurações do Android.
+ 328 (secao  326) - **Envelope de ponta a ponta**: o app cria um par de chaves EC P-256 no primeiro
+ 329 (secao  326) uso. A privada fica protegida pelo Android Keystore e nunca sai do aparelho; a
+ 330 (secao  326) pública vai ao Gaspar no pareamento. Cada pedido é aberto com AES-256-GCM e só
+ 331 (secao  326) vale para o `id` daquele pedido.
+ 332 (secao  326) - **Sem acionamento externo**: a activity de envio não é exportada e exige
+ 333 (secao  326) permissão interna de assinatura; o serviço que escuta a rede também não é
+ 334 (secao  326) exportado. Nenhum aplicativo instalado no celular consegue mandar SMS por ele.
+ 335 (secao  326) - **Limites no aparelho**: 300 SMS por dia, recusa de `id` repetido e de
+ 336 (secao  326) sequência repetida, além de exigir o app **ativo**.
+ 337 (secao  326) - **Sem conteúdo nos logs**: o app registra estado e erros técnicos, sem número e
+ 340 (secao  326) - **Segredo de pareamento**: quem tem o QR pode parear um aparelho. Não tire foto
+ 341 (secao  326) do QR nem compartilhe o código; se desconfiar, pareie de novo pelo Gaspar.
+ 342 (secao  326) - **Senha do Wi‑Fi (1.6)**: guardada cifrada com chave do Android Keystore; só é
+ 343 (secao  326) mostrada/copiada/convertida em QR depois da confirmação do dono, some da tela
+ 344 (secao  326) e da área de transferência sozinha, e o app recusa revelar em celular sem
+ 345 (secao  326) trava.
+ 346 (secao  326) - **Aviso de backup (1.7)**: o broadcast `BACKUP_UPDATE` só grava estado quando
+ 347 (secao  326) traz o token de 32 caracteres gerado no painel; a comparação é de tempo
+ 348 (secao  326) constante. É a única entrada exportada além do despertar por reinício.
+ 349 (secao  326) - **Confirmação de operações (1.6/1.7)**: o pedido chega cifrado pelo segredo do
+ 350 (secao  326) pareamento, com prazo curto, valor máximo e recusa de repetição; aprovar exige
+ 351 (secao  326) digital, rosto ou PIN/senha do próprio celular, e a decisão volta cifrada. A
+ 352 (secao  326) partir da 1.7 a tela só abre depois do toque na notificação.
+ 354 (secao  326) O termo completo, com o que é guardado e os limites, está em
+ 355 (secao  326) [wiki.caracore.com.br/gaspar/privacidade.html](https://wiki.caracore.com.br/gaspar/privacidade.html).
+ 475 (secao  326) - [README.md](README.md) – visão rápida do aplicativo e da ponte com o Gaspar.

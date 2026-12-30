@@ -1,0 +1,23 @@
+fix(bancada): cantos do overlay pela area util e frase do numero vazio (D1, D6)
+
+D6 - gaspar/overlay.py ganha _work_area(): SPI_GETWORKAREA em Windows, tela
+inteira fora dele ou quando a consulta falha ou devolve retangulo vazio. Os
+cantos do mascote passam a ser calculados pela area livre de barra de tarefas.
+Medido na estacao: area (0, 48, 1366, 768), primeiro canto sai de y=18 para
+y=66. Assercao antiga que fixava (18, 18) continua verde, pinada na tela
+inteira: quem nao tem barra nao ve mudanca.
+
+D1 - gaspar/app.py, _on_test_send: com o campo Celular em branco a janela diz
+o que digitar e que nada entrou na fila, em vez do "numero ausente" cru do
+validador. O InvalidMessage da ponte nao se mexe, entao quem chama a API
+recebe a mesma palavra de sempre.
+
+Docs - manual-tecnico/tecnico.md: celulas D-1 e D-2 (e as linhas 497, 507,
+774, 813, 815) re-derivadas contra o tronco 77ea5547, porque o squash do PR 16
+(234ca97) ja versionou a reserva e o rollback e o texto continuava no presente.
+Registro historico de 21/11 preservado como passado, com SHA e prova. Celulas
+D1 e D6 do laudo ganham o status do lote.
+
+Gate local na arvore: 723 testes OK (1 pulo) em 144,6 s, TOTAL 7268 1163 84%,
+gaspar/app.py 89%, convivencia.py 100%, zero ruído de Tk no log.
+

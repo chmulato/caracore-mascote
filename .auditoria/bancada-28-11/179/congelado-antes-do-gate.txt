@@ -1,0 +1,6 @@
+# congelado em 2026-11-28 17:28:57Z antes do gate (#179/#192/#193) - tronco 2480bbd
+13969be3e105f3d713351609e6aa16428bb17ba728bd48fd400588ecfa802074 *gaspar/app.py
+327c768109f9a54086aa00481b656eb2056bec6f88bac05fac73fcdbcbf4c0c8 *gaspar/sms/signing.py
+8eb5d34f27f65853fdac91ae149d6e97f0f9e21b3ee4084ae64ca16d89f7534c *tests/test_app.py
+4b13e0d1bfb18ceb1ca73bcc8273db06f64c74273503ec93f9b518cf04d3b35e *tests/test_messaging_api.py
+78a8bbd2eefd98bf6ceac263ba5083725e1075d7e54ef9fe788b3d99b5d00bae *manual-tecnico/tecnico.md

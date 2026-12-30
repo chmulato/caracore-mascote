@@ -1,0 +1,26 @@
+{
+  "payload": "eyJhcHBJZCI6Imdhc3BhciIsInZlcnNpb24iOiIxLjcuNCIsImNoYW5uZWwiOiJzdGFibGUiLCJwdWJsaXNoZWRfYXQiOiIyMDI2LTExLTEzVDE4OjA0OjQ1WiIsIm1hbmRhdG9yeSI6ZmFsc2UsIm1pbl9zdXBwb3J0ZWQiOiIxLjcuMCIsIm5vdGVzX3VybCI6Imh0dHBzOi8vZ2FzcGFyLmNhcmFjb3JlLmNvbS5ici8iLCJyZWxlYXNlTm90ZXMiOiJHYXNwYXIgMS43LjRcblxuLSBPIEdhc3BhciB2b2x0YSBhIGFicmlyIHF1YW5kbyBvIGFycXVpdm8gZGUgY29uZmlndXJhw6fDo28gZXN0w6EgZW0gdW0gZm9ybWF0byBpbmVzcGVyYWRvOiBhbnRlcywgbmVzc2UgY2FzbywgbyBhcGxpY2F0aXZvIGZlY2hhdmEgc296aW5obyBsb2dvIGFvIGFicmlyLiBPIGFycXVpdm8gbsOjbyDDqSBhcGFnYWRvIOKAlCBvIEdhc3BhciBhYnJlIGNvbSBvcyBwYWRyw7VlcyBlIHNlZ3VlIGZ1bmNpb25hbmRvLlxuLSBFbSBjb21wdXRhZG9yIHJlY8OpbS1saWdhZG8sIG8gaGlzdMOzcmljbyBkZSBwcmVzZW7Dp2EgcGFzc2EgYSByZWdpc3RyYXIgbyBwcmltZWlybyBhZGlhbWVudG8gZG8gY2ljbG87IGFudGVzLCBlc3NlIHJlZ2lzdHJvIGZpY2F2YSBlbSBicmFuY28gbm9zIHByaW1laXJvcyBtaW51dG9zIGRlcG9pcyBkZSBsaWdhci5cbi0gTmFkYSBtdWRhIG5vIHVzbyBkacOhcmlvOiBwcmVzZW7Dp2EgZGlzY3JldGEsIG92ZXJsYXksIEJsYWNrQm94LCBhdmlzbyBkZSB2ZXJzw6NvIG5vdmEgZSBwb250ZSBkZSBTTVMgc2VndWVtIGNvbW8gYW50ZXMuXG5cbkNvbmZpcmEgbyBkb3dubG9hZCBjb20gbyBTSEEyNTZTVU1TLnR4dC4iLCJhc3NldHMiOnsid2luZG93cy1zZXR1cCI6eyJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vY2htdWxhdG8vY2FyYWNvcmUtbWFzY290ZS9yZWxlYXNlcy9kb3dubG9hZC9nYXNwYXItdjEuNy40L0dhc3BhclNldHVwLTEuNy40LmV4ZSIsInNoYTI1NiI6IjEwMDYzZDJhOWJlM2E5YTYxYzRiODdlZGJhMjk5OTc1OTk4ZmZmMDVmYzY5M2VmYjYyOGRlYzQ3ZDZlODU5NDkiLCJzaXplIjozMjYwNTg4Mn0sImxpbnV4LWRlYiI6eyJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vY2htdWxhdG8vY2FyYWNvcmUtbWFzY290ZS9yZWxlYXNlcy9kb3dubG9hZC9nYXNwYXItdjEuNy40L2dhc3Bhcl8xLjcuNF9hbWQ2NC5kZWIiLCJzaGEyNTYiOiI4ZDg4ODI4ZDdmMTQ5NTVhY2Y5YzQzMjIzZmZjNTEwODM5ODE4OTBkZjdjZTExNzcwY2M3NTFkODM5ZmFlMWY1Iiwic2l6ZSI6NDMyNzA3OTR9fX0=",
+  "signature": "AFUoI7vpWCnWsSrYnUMyDJDE1ASk+Wi7Dt0ZqZ92iF+TVODcQSGQR5sk4q6rSq96cAnBc60ZNM7M6XKkNhPcBQ==",
+  "key_id": "gaspar-2026-11",
+  "appId": "gaspar",
+  "version": "1.7.4",
+  "downloadUrl": "https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/GasparSetup-1.7.4.exe",
+  "sha256": "10063d2a9be3a9a61c4b87edba299975998fff05fc693efb628dec47d6e85949",
+  "releaseNotes": "Gaspar 1.7.4\n\n- O Gaspar volta a abrir quando o arquivo de configuração está em um formato inesperado: antes, nesse caso, o aplicativo fechava sozinho logo ao abrir. O arquivo não é apagado — o Gaspar abre com os padrões e segue funcionando.\n- Em computador recém-ligado, o histórico de presença passa a registrar o primeiro adiamento do ciclo; antes, esse registro ficava em branco nos primeiros minutos depois de ligar.\n- Nada muda no uso diário: presença discreta, overlay, BlackBox, aviso de versão nova e ponte de SMS seguem como antes.\n\nConfira o download com o SHA256SUMS.txt.",
+  "mandatory": false,
+  "assets": {
+    "windows-setup": {
+      "url": "https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/GasparSetup-1.7.4.exe",
+      "sha256": "10063d2a9be3a9a61c4b87edba299975998fff05fc693efb628dec47d6e85949",
+      "size": 32605882
+    },
+    "linux-deb": {
+      "url": "https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/gaspar_1.7.4_amd64.deb",
+      "sha256": "8d88828d7f14955acf9c43223ffc51083981890df7ce11770cc751d839fae1f5",
+      "size": 43270794
+    }
+  },
+  "min_supported": "1.7.0",
+  "notes_url": "https://gaspar.caracore.com.br/",
+  "published_at": "2026-11-13T18:04:45Z"
+}
