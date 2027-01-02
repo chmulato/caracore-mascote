@@ -65,6 +65,16 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern latest.json --dir site
           test -s site/latest.json
 
+      - name: Baixar o SHA256SUMS.txt da release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir site
+          test -s site/SHA256SUMS.txt
+
       - name: Conferir a assinatura com a chave publica do repositorio
         shell: bash
         env:

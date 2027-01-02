@@ -6,20 +6,25 @@
 
 O mascote oficial da **Cara Core Informática**: um fantasminha verde-limão que
 flutua no canto da tela, pode manter o seu status ativo no Teams e no Slack quando
-você liga a simulação, e leva até o celular os SMS pedidos pelo PDV.
+você liga a simulação, e leva até o celular os SMS pedidos pelo caixa da loja (PDV).
 
 Ele foi feito para ser **discreto**. Não abre janelas por cima do seu trabalho,
 não rouba o foco do teclado, não bloqueia cliques e não mexe no mouse enquanto
-você está usando o computador.
+você está usando o computador. No dia a dia, você mal percebe que ele está lá —
+e é assim mesmo.
+
+> **Quer ver por dentro?** Para detalhes técnicos, hashes, verificação e histórico
+> de releases, veja o [README_NERD.md](README_NERD.md). Esta página continua sendo
+> o guia de uso; a outra é o caderno de transparência do projeto.
 
 |  |  |
 | --- | --- |
-| Branch oficial | **master** |
-| Versão publicada do Gaspar | **1.7.4** |
+| Página oficial do projeto | esta página (branch **master**) |
+| Versão vigente e recomendada | **1.7.6**, publicada em **30 de dezembro de 2026** |
 | Aplicativo do celular | **Gasparzinho**, mantido em repositório separado |
 | Código e informações do Gasparzinho | [Repositório do aplicativo](https://github.com/chmulato/caracore-gasparzinho) |
-| Download | [Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4) |
-| Licença | **GPL-3.0-or-later**, só para o código |
+| Download | [Release 1.7.6](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.6) |
+| Licença | **GPL-3.0-or-later**, só para o código desta página — os instaladores da linha 1.7 têm licença própria, explicada no [README_NERD.md](README_NERD.md) |
 | Plataformas | **Windows 10/11** e **Linux** |
 | Empresa | **Cara Core Informática** |
 | Titularidade | **Christian Vladimir Uhdre Mulato** e **Cara Core Informática** — marca, mascote, arte e textos com todos os direitos reservados; personagens e artes fora da licença do código, registrados em [NOTICE](NOTICE) |
@@ -28,10 +33,14 @@ você está usando o computador.
 
 Está publicado e funcionando agora:
 
-- **Gaspar 1.7.4** no computador — Windows, Linux e a versão que roda sem
-  instalar nada.
+- **Gaspar 1.7.6** no computador — Windows, Linux Debian/Ubuntu/Mint e a versão que
+  roda sem instalar nada.
 - **Aplicativo do celular:** o Gaspar conversa com o Gasparzinho, mantido e
   atualizado em [repositório próprio](https://github.com/chmulato/caracore-gasparzinho).
+
+A **1.7.5 foi apenas um rascunho**: ela ficou pronta na oficina, mas nunca chegou a
+ser publicada e foi substituída pela 1.7.6. Se alguém ofereceu a você um instalador
+"1.7.5", use a 1.7.6 no lugar.
 
 ## Baixar
 
@@ -39,15 +48,33 @@ Escolha o arquivo do sistema que você usa. O download começa ao clicar no link
 
 | Seu sistema | Arquivo | Baixar |
 | --- | --- | --- |
-| Windows 10 ou 11 | `GasparSetup-1.7.4.exe` (31 MB) | [Baixar para Windows](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/GasparSetup-1.7.4.exe) |
-| Debian, Ubuntu, Mint e derivados | `gaspar_1.7.4_amd64.deb` (41 MB) | [Baixar para Linux](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/gaspar_1.7.4_amd64.deb) |
-| Qualquer outra distribuição Linux | `Gaspar-1.7.4-amd64.AppImage` (30 MB) | [Baixar a versão sem instalar](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.4/Gaspar-1.7.4-amd64.AppImage) |
+| Windows 10 ou 11 | `GasparSetup-1.7.6.exe` (31 MB) | [Baixar para Windows](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.6/GasparSetup-1.7.6.exe) |
+| Debian, Ubuntu, Mint e derivados | `gaspar_1.7.6_amd64.deb` (41 MB) | [Baixar para Linux](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.6/gaspar_1.7.6_amd64.deb) |
+| Qualquer outra distribuição Linux | `Gaspar-1.7.6-amd64.AppImage` (30 MB) | [Baixar a versão sem instalar](https://github.com/chmulato/caracore-mascote/releases/download/gaspar-v1.7.6/Gaspar-1.7.6-amd64.AppImage) |
 | Celular Android | Aplicativo Gasparzinho | [Ver o repositório do aplicativo](https://github.com/chmulato/caracore-gasparzinho) |
 
-Os arquivos para computador ficam na página da
-[Release 1.7.4](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.4).
+Os arquivos ficam na página da
+[Release 1.7.6](https://github.com/chmulato/caracore-mascote/releases/tag/gaspar-v1.7.6).
 A página também traz a lista de conferência dos arquivos: se você não precisa
-conferir um download, pode ignorá-la.
+conferir um download, pode ignorá-la — quem quiser conferir, encontra o passo a
+passo no [README_NERD.md](README_NERD.md).
+
+## O que há de novo na 1.7.6
+
+- **O BlackBox conversa antes de mexer:** ao aplicar ou remover o bloqueio de
+  vigilância, ele mostra a lista completa de endereços, pede a sua confirmação
+  antes de qualquer mudança e avisa que vai pedir permissão de administrador.
+- **Registro com data e hora:** cada uso do BlackBox (aplicar, remover, limpar a
+  cache, cancelar, falhar) fica anotado em um arquivo de registro na pasta do
+  Gaspar, só no seu computador.
+- **Aviso de limpeza:** o BlackBox lembra você de remover o bloqueio antes de
+  desinstalar o Gaspar, para não deixar sobras para trás.
+- **Avisos de atualização mais claros:** quando existe versão nova, o Gaspar mostra
+  o tamanho do pacote e as novidades antes de você decidir baixar — e o download só
+  começa se você clicar.
+
+O uso de todo dia não mudou: presença discreta, mascote flutuante, aviso de versão
+nova e ponte de SMS seguem como sempre.
 
 ## Instalar
 
@@ -92,10 +119,11 @@ não atravessar.
   de mostrar você como ausente.
 - **Respeita sua ausência:** só age depois de 60 segundos sem mouse ou teclado.
 - **Registra o que aconteceu:** você abre os registros pelo botão **Abrir logs**.
-- **Envia SMS pelo celular, quando você liga a ponte:** o PDV pede, o Gaspar
+- **Envia SMS pelo celular, quando você liga a ponte:** o caixa pede, o Gaspar
   entrega ao celular e o aparelho dispara a mensagem.
-- **Bloqueia telemetria (opcional):** o BlackBox desliga e religa um conjunto
-  de endereços de rastreamento, sem estragar nada do sistema.
+- **Desliga a vigilância, se você quiser (opcional):** o BlackBox silencia um
+  conjunto de endereços de rastreamento da Microsoft. Ele mostra a lista completa,
+  pergunta antes de mexer, anota o que fez e é totalmente reversível.
 
 ## O que ele não faz
 
@@ -110,19 +138,20 @@ não atravessar.
 | Não torna a tela ilegível | Ele fica quase transparente quando o cursor se aproxima. |
 | Não some sem aviso | Ao fechar o painel, ele continua perto do relógio; só sai quando você escolhe **Sair**. |
 | Só pergunta sobre versão nova | O Gaspar consulta o canal oficial da Cara Core para saber se existe atualização. Nenhum dado seu, de venda ou de mensagem sai do computador. |
-| Não mexe em outros sistemas | Ele não conversa com Mercado Pago, PlugNotas nem com o PDV; só recebe pedidos de SMS no próprio computador. |
+| Não mexe em outros sistemas | Ele não conversa com Mercado Pago, PlugNotas nem com o caixa da loja; só recebe pedidos de SMS no próprio computador. |
 
 ## SMS pelo celular
 
-O Gaspar também faz a ponte entre o PDV e um celular Android. Funciona assim:
+O Gaspar também faz a ponte entre o caixa da loja (PDV) e um celular Android.
+Funciona assim:
 
-1. O PDV pede a mensagem ao Gaspar, no mesmo computador.
+1. O caixa pede a mensagem ao Gaspar, no mesmo computador.
 2. O Gaspar entrega o pedido ao celular pela rede Wi-Fi da loja.
 3. O celular dispara pelo chip e avisa quando o chip aceitou e quando a
    operadora confirmou a entrega.
 
-Na janela **Celular / SMS** você pareia o aparelho lendo um QR code, faz um
-envio de teste e acompanha os últimos resultados, com a marca de **enviado** (o
+Na janela **Celular / SMS** você pareia o aparelho lendo um código QR na tela, faz
+um envio de teste e acompanha os últimos resultados, com a marca de **enviado** (o
 chip aceitou) e **entregue** (a operadora confirmou). O texto da mensagem viaja
 fechado: só o computador da loja e o celular pareado conseguem abrir.
 
@@ -176,7 +205,7 @@ O painel é rolável e se ajusta à altura da tela.
 | **Ocultar** | Esconde o painel e deixa o app perto do relógio. |
 | **Tirar o Gaspar da tela** | Remove o mascote da tela. O que estiver ligado continua funcionando. O botão vira **Trazer o Gaspar de volta**. |
 | **Celular / SMS** | Abre a ponte de SMS: pareamento, teste e acompanhamento. |
-| **BlackBox** | Abre a ferramenta opcional de bloqueio de telemetria. |
+| **BlackBox** | Abre a ferramenta opcional de bloqueio de vigilância. |
 | **Abrir logs** | Abre os registros do Gaspar e a pasta onde eles ficam. |
 | **Sair** | Encerra o Gaspar de verdade. |
 
@@ -196,6 +225,8 @@ continua ali, com o mascote na tela. Use **Sair** para encerrar de verdade.
   versão nova. Nenhum dado seu, de venda ou de mensagem é enviado.
 - As mensagens de SMS circulam entre o seu computador e o seu celular, pela rede
   da loja.
+- Se você usar o BlackBox, o registro das operações (com data e hora) fica em um
+  arquivo na pasta do Gaspar, também só no seu computador.
 - A pasta de dados guarda a chave que pareia o celular: **não compartilhe essa
   pasta** com ninguém.
 
@@ -269,13 +300,18 @@ mudar, a seção muda junto — a lista efetiva de domínios é sempre a da vers
 fonte auditada no momento (v1.7.4: 34; trunk/v2.0: 29), não o texto deste
 README.
 
-## O que vem na próxima versão
+## O que vem por aí
 
 O que ainda **não** está nos instaladores publicados:
 
-- **Chamada automática do PDV:** o PDV pedir a mensagem ao Gaspar sozinho, ao
+- **Chamada automática do PDV:** o caixa pedir a mensagem ao Gaspar sozinho, ao
   fechar a venda. Hoje o envio parte do painel do Gaspar ou de quem integra o
-  PDV.
+  caixa.
+
+A próxima grande versão do Gaspar (a **2.0**) está em preparo, com janela prevista
+para **18 de junho de 2027**. É planejamento, não promessa: se a data mudar, aviso
+prévio vem antes, e enquanto isso a linha 1.7 continua recebendo cuidado. A 1.7.6
+não é "versão de transição": ela é a versão vigente e recomendada.
 
 Para atualizar, baixe o instalador novo na página de
 [Releases](https://github.com/chmulato/caracore-mascote/releases) e execute por
@@ -306,13 +342,20 @@ Não. O Gaspar não conversa com esses serviços, não intercepta nada da sua
 internet e não altera as configurações de rede do computador.
 
 **O que é o BlackBox? Preciso ser administrador para usar o Gaspar?**
-O BlackBox é uma ferramenta opcional que bloqueia endereços de rastreamento da
-Microsoft e do Application Insights. O bloqueio é reversível e fica só nesses
-destinos: não inclui login da Microsoft, marketplace de extensões nem os sistemas
-do PDV. Só ele pede permissão de administrador; o mascote e a ponte de SMS não.
-A explicação completa do mecanismo e as ressalvas conhecidas da v1.7.4 estão na
-seção **Transparência técnica** acima. Detalhes em
+O BlackBox é uma ferramenta opcional que silencia endereços de rastreamento da
+Microsoft e do Application Insights. Desde a 1.7.6, ele mostra a lista completa
+de endereços, pede a sua confirmação antes de mexer e guarda um registro datado
+de cada operação. O bloqueio é reversível e fica só nesses destinos: não inclui
+login da Microsoft, loja de extensões nem os sistemas do caixa. Só ele pede
+permissão de administrador; o mascote e a ponte de SMS não. A explicação
+completa do mecanismo e as ressalvas conhecidas da v1.7.4 estão na seção
+**Transparência técnica**, acima. Detalhes em
 [BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html).
+
+**Existe uma versão 1.7.5? Devo instalar?**
+Não. A 1.7.5 foi o corte de preparo que virou a 1.7.6: ela nunca foi publicada e
+foi substituída. A versão para usar é a **1.7.6**. O histórico completo das
+releases está no [README_NERD.md](README_NERD.md).
 
 **Por que o antivírus ou o Windows reclamam?**
 O Gaspar não tem o selo pago de editor que o Windows espera ver, e o aviso aparece
@@ -322,13 +365,16 @@ não execute.
 
 **Como o Gaspar se atualiza?**
 Ele avisa quando existe versão nova e mostra **Atualizar agora**, **Depois**,
-**Pular esta versão** e **Ver novidades**. Nada é instalado sem a sua permissão.
+**Pular esta versão** e **Ver novidades**, explicando o tamanho do pacote antes de
+qualquer download. Nada é instalado sem a sua permissão.
 O passo a passo está em [Atualização do Gaspar](https://gaspar.caracore.com.br/atualizacao.html).
 
 **Como desinstalar?**
 No Windows, use **Aplicativos instalados** e remova **Gaspar - Mascote Cara
 Core**. No Linux, desinstale pelo gerenciador de aplicativos. Se você usa a
-versão que não instala nada, basta apagar o arquivo baixado.
+versão que não instala nada, basta apagar o arquivo baixado. Se você usa o
+BlackBox, abra-o antes de desinstalar e clique em **Remover bloqueio**: o Gaspar
+não tira essas entradas sozinho.
 
 ## Deu problema
 
@@ -347,8 +393,8 @@ versão que não instala nada, basta apagar o arquivo baixado.
 - **SMS no dia a dia:** [guia de SMS](https://wiki.caracore.com.br/gaspar/sms.html)
 - **Segurança e privacidade do SMS:** [guia de privacidade](https://wiki.caracore.com.br/gaspar/privacidade.html)
 - **Atualização:** [página oficial](https://gaspar.caracore.com.br/atualizacao.html)
-- **BlackBox e telemetria:** [guia do BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html)
-- **Detalhes técnicos:** [guia técnico](manual-tecnico/tecnico.md)
+- **BlackBox e vigilância:** [guia do BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html)
+- **Detalhes técnicos do projeto:** [README_NERD.md](README_NERD.md) e [guia técnico](manual-tecnico/tecnico.md)
 
 ## Licença e Propriedade Intelectual
 
@@ -357,9 +403,13 @@ Informática**: o mascote que mantém o status ativo no Teams e no Slack quando 
 simulação é ligada e leva até o celular os SMS pedidos pelo PDV, por meio do
 **Gasparzinho**.
 
-O código é distribuído sob a licença **GNU General Public License, versão 3
-(GPL-3.0-or-later)**. Consulte [LICENSE](LICENSE). Qualquer redistribuição ou
-modificação distribuída deve manter o código-fonte aberto sob a mesma licença.
+O código desta página (branch master, linha 2.0 em desenvolvimento) é distribuído
+sob a licença **GNU General Public License, versão 3 (GPL-3.0-or-later)**.
+Consulte [LICENSE](LICENSE). Qualquer redistribuição ou modificação distribuída
+deve manter o código-fonte aberto sob a mesma licença. Os instaladores publicados
+da linha 1.7 (incluindo a 1.7.6) saem de uma linha de manutenção paralela
+distribuída sob a licença **MIT** — o quadro completo está no
+[README_NERD.md](README_NERD.md).
 
 Desenvolvido e mantido por **Cara Core Informática**.
 
@@ -369,8 +419,9 @@ A marca **Gaspar**, o desenho do mascote, a identidade visual da casa e os texto
 desta vitrine e desta documentação são propriedade intelectual exclusiva de
 **Christian Vladimir Uhdre Mulato** e da **Cara Core Informática**, com todos os
 direitos reservados, protegidos pela Lei de Software (Lei nº 9.609/1998) e pela
-Lei de Direitos Autorais (Lei nº 9.610/1998). A licença GPL-3.0-or-later alcança
-o código; não alcança a marca, o logotipo, o desenho do mascote nem os textos.
+Lei de Direitos Autorais (Lei nº 9.610/1998). As licenças do código (GPL na master,
+MIT na linha 1.7) alcançam o software; não alcançam a marca, o logotipo, o desenho
+do mascote nem os textos.
 
 > **Aviso de Marca:** *CaraCore Gaspar* é uma denominação de software utilitário
 > desenvolvida e mantida pela **Cara Core Informática**. O projeto, seu nome e
