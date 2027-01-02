@@ -230,6 +230,78 @@ continua ali, com o mascote na tela. Use **Sair** para encerrar de verdade.
 - A pasta de dados guarda a chave que pareia o celular: **não compartilhe essa
   pasta** com ninguém.
 
+## Transparência técnica: o BlackBox e o bloqueio de telemetria
+
+O BlackBox é a ferramenta opcional que vem no instalador. Como ele mexe numa
+configuração do sistema, a explicação aqui é direta — em tom de manual, sem
+eufemismo e sem alarme.
+
+**O que o BlackBox é.** Um utilitário local de conveniência e privacidade, sem
+comportamento oculto: não instala serviço, não cria tarefa agendada, não abre
+porta de rede, não se copia para fora da pasta do programa, não coleta dado
+nenhum e não faz nenhuma requisição de rede por conta própria. O executável
+nasce do código aberto deste repositório (`gaspar/blackbox.py` e
+`gaspar/telemetry_hosts.py`), auditável linha a linha sob GPL-3.0.
+
+**O mecanismo real.** Ao clicar em "Aplicar bloqueio", ele grava no arquivo
+`hosts` do sistema (`C:\Windows\System32\drivers\etc\hosts` no Windows,
+`/etc/hosts` no Linux) um único bloco demarcado, entre os marcadores
+`# BLOCK TELEMETRIA - INICIO (Cara Core Black-Box)` e `# BLOCK TELEMETRIA - FIM`.
+Dentro do bloco, cada linha aponta um endereço de telemetria da Microsoft para
+`0.0.0.0` — 34 domínios, o mesmo conjunto na 1.7.4 e na 1.7.6 publicadas; na
+linha trunk/v2.0 em oficina a lista já está reduzida para 29. Fora do bloco, o restante do arquivo não é
+tocado: reaplicar não duplica e "Remover bloqueio" devolve o conteúdo anterior.
+O botão "Atualizar cache DNS" executa `ipconfig /flushdns` (ou o comando
+equivalente no Linux) somente quando você clica.
+
+**Quando ele age.** Só por opt-in manual. Nada do BlackBox roda no boot, no
+agendador ou durante a instalação — o instalador apenas copia o programa e cria
+o atalho de menu. Para gravar, o Windows exige "Sim" na tela oficial do UAC (no
+Linux, o `pkexec`); se você recusar, nada muda. Quanto ao escopo do celular: o
+app Gasparzinho (repositório `caracore-gasparzinho`) não altera o arquivo
+`hosts` do PC, não executa nada por conta própria no computador e não faz
+coleta nem bloqueio silencioso de tráfego — ele apenas recebe as mensagens do
+computador pareado.
+
+**Dívida da v1.7.4 quitada na 1.7.6.** A 1.7.4 publicada tinha três pontos que
+não existiam e ficaram documentados como dívida explícita, não como detalhe
+escondido. Desde a 1.7.6 — publicada em 30 de dezembro de 2026 — os três foram
+consertados, medidos no código do ramo que gerou o instalador:
+
+1. Hoje há confirmação **antes** da gravação: um diálogo pergunta antes de
+   mexer no `hosts`, tanto para aplicar quanto para remover (na 1.7.4 o aviso
+   só vinha depois do clique).
+2. A janela e a confirmação mostram a lista completa dos 34 endereços, não só a
+   contagem — a relação segue em `gaspar/telemetry_hosts.py` e no guia do wiki.
+3. Cada ação (aplicar, remover, atualizar cache, cancelar, falhar) fica gravada
+   com data e hora em `blackbox_log.txt` na pasta de dados, e a janela lembra de
+   remover o bloco ao desligar ou desinstalar.
+
+**Natureza e responsabilidade.** O BlackBox é um utilitário local de
+conveniência e privacidade, usado sob responsabilidade de quem o aplica, em
+máquina própria ou devidamente autorizada. Ele não constitui garantia legal,
+consultoria jurídica, nem isenção de conformidade de terceiros: obrigações da
+LGPD, do GDPR ou de políticas corporativas da rede onde o Gaspar roda continuam
+valendo e podem exigir autorização do dono da rede antes de qualquer alteração
+de configuração.
+
+**Roteiro planejado (sem promessa vinculante de entrega).**
+
+- **O lote de manutenção anunciado como v1.7.5 virou a 1.7.6:** diálogo de
+  confirmação antes de gravar, domínios-alvo exibidos na própria janela, log
+  datado por ação e aviso de limpeza — tudo já publicado em 30 de dezembro de
+  2026. A 1.7.5 nunca foi publicada: não existe nem existirá instalador com
+  esse número.
+- **v2.0 (prevista para 18 de junho de 2027):** marco futuro e distinto da
+  1.7.6 — revisão arquitetural do fluxo e dos controles de telemetria, com
+  aviso prévio ao usuário antes de qualquer alteração. A data é planejamento
+  editorial do roteiro, não compromisso de entrega.
+
+Este texto descreve o comportamento medido na 1.7.6 publicada e no código do
+tronco em oficina. Se o código mudar, a seção muda junto — a lista efetiva de
+domínios é sempre a da versão ou fonte auditada no momento (1.7.4: 34;
+1.7.6: 34; trunk/v2.0: 29), não o texto deste README.
+
 ## O que vem por aí
 
 O que ainda **não** está nos instaladores publicados:
@@ -277,7 +349,9 @@ Microsoft e do Application Insights. Desde a 1.7.6, ele mostra a lista completa
 de endereços, pede a sua confirmação antes de mexer e guarda um registro datado
 de cada operação. O bloqueio é reversível e fica só nesses destinos: não inclui
 login da Microsoft, loja de extensões nem os sistemas do caixa. Só ele pede
-permissão de administrador; o mascote e a ponte de SMS não. Detalhes em
+permissão de administrador; o mascote e a ponte de SMS não. A explicação
+completa do mecanismo e as ressalvas conhecidas da v1.7.4 estão na seção
+**Transparência técnica**, acima. Detalhes em
 [BlackBox](https://wiki.caracore.com.br/gaspar/blackbox.html).
 
 **Existe uma versão 1.7.5? Devo instalar?**
