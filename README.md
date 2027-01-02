@@ -248,8 +248,8 @@ nasce do código aberto deste repositório (`gaspar/blackbox.py` e
 `/etc/hosts` no Linux) um único bloco demarcado, entre os marcadores
 `# BLOCK TELEMETRIA - INICIO (Cara Core Black-Box)` e `# BLOCK TELEMETRIA - FIM`.
 Dentro do bloco, cada linha aponta um endereço de telemetria da Microsoft para
-`0.0.0.0` — 34 domínios na v1.7.4 publicada; na linha trunk/v2.0 em oficina a
-lista já está reduzida para 29. Fora do bloco, o restante do arquivo não é
+`0.0.0.0` — 34 domínios, o mesmo conjunto na 1.7.4 e na 1.7.6 publicadas; na
+linha trunk/v2.0 em oficina a lista já está reduzida para 29. Fora do bloco, o restante do arquivo não é
 tocado: reaplicar não duplica e "Remover bloqueio" devolve o conteúdo anterior.
 O botão "Atualizar cache DNS" executa `ipconfig /flushdns` (ou o comando
 equivalente no Linux) somente quando você clica.
@@ -263,17 +263,19 @@ app Gasparzinho (repositório `caracore-gasparzinho`) não altera o arquivo
 coleta nem bloqueio silencioso de tráfego — ele apenas recebe as mensagens do
 computador pareado.
 
-**Ressalva registrada da v1.7.4.** Três pontos ainda não existem hoje e estão
-documentados como dívida explícita, não como detalhe escondido:
+**Dívida da v1.7.4 quitada na 1.7.6.** A 1.7.4 publicada tinha três pontos que
+não existiam e ficaram documentados como dívida explícita, não como detalhe
+escondido. Desde a 1.7.6 — publicada em 30 de dezembro de 2026 — os três foram
+consertados, medidos no código do ramo que gerou o instalador:
 
-1. Não há confirmação **antes** da gravação: o aviso com o resultado aparece
-   depois do clique em "Aplicar bloqueio".
-2. A janela mostra a contagem de domínios monitorados, mas não lista os 34
-   endereços na tela — a relação completa está em `gaspar/telemetry_hosts.py` e
-   no guia do wiki.
-3. Não há log auditável em arquivo das ações (aplicar, remover, atualizar DNS):
-   o estado atual aparece na janela ("Bloqueio ativo"/"Bloqueio inativo"), mas o
-   histórico não fica gravado em disco.
+1. Hoje há confirmação **antes** da gravação: um diálogo pergunta antes de
+   mexer no `hosts`, tanto para aplicar quanto para remover (na 1.7.4 o aviso
+   só vinha depois do clique).
+2. A janela e a confirmação mostram a lista completa dos 34 endereços, não só a
+   contagem — a relação segue em `gaspar/telemetry_hosts.py` e no guia do wiki.
+3. Cada ação (aplicar, remover, atualizar cache, cancelar, falhar) fica gravada
+   com data e hora em `blackbox_log.txt` na pasta de dados, e a janela lembra de
+   remover o bloco ao desligar ou desinstalar.
 
 **Natureza e responsabilidade.** O BlackBox é um utilitário local de
 conveniência e privacidade, usado sob responsabilidade de quem o aplica, em
@@ -285,20 +287,20 @@ de configuração.
 
 **Roteiro planejado (sem promessa vinculante de entrega).**
 
-- **v1.7.5 (manutenção da linha 1.7 — não é a reescrita 2.0):** diálogo de
-  confirmação antes de gravar, com os domínios-alvo exibidos na própria janela,
-  log datado e auditável por ação e aviso de limpeza ao desligar ou desinstalar.
-  Esses itens já estão prontos na oficina deste repositório; o empacotamento e a
-  publicação do instalador 1.7.5 são um passo separado, do dono do release.
+- **O lote de manutenção anunciado como v1.7.5 virou a 1.7.6:** diálogo de
+  confirmação antes de gravar, domínios-alvo exibidos na própria janela, log
+  datado por ação e aviso de limpeza — tudo já publicado em 30 de dezembro de
+  2026. A 1.7.5 nunca foi publicada: não existe nem existirá instalador com
+  esse número.
 - **v2.0 (prevista para 18 de junho de 2027):** marco futuro e distinto da
-  1.7.5 — revisão arquitetural do fluxo e dos controles de telemetria, com
+  1.7.6 — revisão arquitetural do fluxo e dos controles de telemetria, com
   aviso prévio ao usuário antes de qualquer alteração. A data é planejamento
   editorial do roteiro, não compromisso de entrega.
 
-Este texto descreve o comportamento medido na v1.7.4 publicada. Se o código
-mudar, a seção muda junto — a lista efetiva de domínios é sempre a da versão ou
-fonte auditada no momento (v1.7.4: 34; trunk/v2.0: 29), não o texto deste
-README.
+Este texto descreve o comportamento medido na 1.7.6 publicada e no código do
+tronco em oficina. Se o código mudar, a seção muda junto — a lista efetiva de
+domínios é sempre a da versão ou fonte auditada no momento (1.7.4: 34;
+1.7.6: 34; trunk/v2.0: 29), não o texto deste README.
 
 ## O que vem por aí
 
